@@ -57,10 +57,10 @@ Deno.serve(async (request: Request) => {
     const rows = ticketsResult.data ?? [];
     const now = Date.now();
     const openRows = rows.filter(t => !["closed", "resolved"].includes(t.status));
-    const firstEligible = rows.filter(t => t.first_response_due_at && t.first_responded_at);
-    const resolutionEligible = rows.filter(t => t.resolution_due_at && t.resolved_at);
-    const firstMet = firstEligible.filter(t => new Date(t.first_responded_at!).getTime() <= new Date(t.first_response_due_at!).getTime()).length;
-    const resolutionMet = resolutionEligible.filter(t => new Date(t.resolved_at!).getTime() <= new Date(t.resolution_due_at!).getTime()).length;
+    const firstEligible = rows.filter(t => t.first_response_due_at && (t.first_responded_at || new Date(t.first_response_due_at).getTime() < now));
+    const resolutionEligible = rows.filter(t => t.resolution_due_at && (t.resolved_at || new Date(t.resolution_due_at).getTime() < now));
+    const firstMet = firstEligible.filter(t => t.first_responded_at && new Date(t.first_responded_at).getTime() <= new Date(t.first_response_due_at!).getTime()).length;
+    const resolutionMet = resolutionEligible.filter(t => t.resolved_at && new Date(t.resolved_at).getTime() <= new Date(t.resolution_due_at!).getTime()).length;
     const firstBreached = openRows.filter(t => !t.first_responded_at && t.first_response_due_at && new Date(t.first_response_due_at).getTime() < now).length;
     const resolutionBreached = openRows.filter(t => t.resolution_due_at && new Date(t.resolution_due_at).getTime() < now).length;
     const avgResolutionHours = (() => {
