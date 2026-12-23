@@ -120,7 +120,7 @@ mod api_tests {
         if let Some(token) = auth {
             request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
         }
-        app().oneshot(request.body(Body::from(body)).unwrap()).await.unwrap().status()
+        app().oneshot(request.body(Body::from(body.to_owned())).unwrap()).await.unwrap().status()
     }
 
     #[tokio::test]
