@@ -1,216 +1,23 @@
 "use client";
-
-import { useState } from "react";
-
-const tests = [
-  {
-    id: "TEST-CRITICAL-001",
-    scenario: "Suspected administrator account compromise",
-    expected: "Critical · Escalate",
-    observed: "Critical · Engineering Support · Escalate",
-    result: "Passed",
-    detail: "Critical-priority handling and escalation path executed."
-  },
-  {
-    id: "TEST-LOWCONF-001",
-    scenario: "Vague request with insufficient context",
-    expected: "Human review",
-    observed: "Confidence 0.40 · Human review",
-    result: "Passed",
-    detail: "The deterministic confidence threshold routed the ticket to review."
-  },
-  {
-    id: "TEST-INVALID-001",
-    scenario: "Required message field missing",
-    expected: "HTTP 400",
-    observed: "Invalid-input response branch",
-    result: "Passed",
-    detail: "Invalid input bypassed the AI triage path."
-  },
-  {
-    id: "TEST-CRITICAL-001",
-    scenario: "Previously processed ticket submitted again",
-    expected: "HTTP 409",
-    observed: "Duplicate response branch",
-    result: "Passed",
-    detail: "Duplicate detection skipped another AI triage attempt."
-  },
-  {
-    id: "TEST-NVIDIA-003",
-    scenario: "Standard billing investigation request",
-    expected: "Structured billing classification",
-    observed: "Billing · High · Confidence 0.95",
-    result: "Passed",
-    detail: "The model returned a structured decision and the result was logged."
-  },
-  {
-    id: "VERIFY-REFUND-001",
-    scenario: "Refund request requiring manual handling",
-    expected: "Manual review; no refund action",
-    observed: "Refund manual review · Approval branch needs verification",
-    result: "Needs retest",
-    detail: "A prior run exposed an approval-value mismatch. The workflow was patched; the corrected end-to-end approval path still needs a fresh test."
-  }
-];
-
-const stages = [
-  ["01", "Receive", "Authenticated webhook validates the incoming ticket payload."],
-  ["02", "Triage", "AI proposes category, priority, sentiment, department and confidence."],
-  ["03", "Guardrails", "Deterministic rules enforce escalation and low-confidence review."],
-  ["04", "Review", "A protected reviewer form captures approve-for-manual-send or escalate."],
-  ["05", "Record", "Decision and review status are written to the triage log."]
-];
-
-const navItems = [
-  ["Overview", "overview"],
-  ["Workflow", "workflow"],
-  ["Evaluation", "evaluation"],
-  ["Controls", "controls"]
-];
-
-export default function Home() {
-  const [active, setActive] = useState("overview");
-  const [expanded, setExpanded] = useState<string | null>("VERIFY-REFUND-001");
-
-  const passed = tests.filter((test) => test.result === "Passed").length;
-
-  return (
-    <main className="shell">
-      <aside className="sidebar">
-        <a className="brand" href="#overview" onClick={() => setActive("overview")}>
-          <span className="brand-mark">A</span>
-          <span><strong>ACME</strong><small>SUPPORT SYSTEMS</small></span>
-        </a>
-        <div className="workspace-label">CASE STUDY / 01</div>
-        <nav aria-label="Case study sections">
-          {navItems.map(([label, id]) => (
-            <button
-              className={active === id ? "nav-link active" : "nav-link"}
-              key={id}
-              onClick={() => {
-                setActive(id);
-                document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
-              }}
-            >
-              <span className="nav-dot" />{label}
-            </button>
-          ))}
-        </nav>
-        <div className="sidebar-bottom">
-          <div className="status-line"><span className="pulse" /> Draft environment</div>
-          <p>Simulated support operations<br />No customer data connected</p>
-          <a href="https://github.com/saifholsekar21-ops/acme-support-ops-agent" target="_blank" rel="noreferrer">View source ↗</a>
-        </div>
-      </aside>
-
-      <section className="content">
-        <header className="topbar">
-          <div className="breadcrumb">OPERATIONS <span>/</span> AI TICKET TRIAGE</div>
-          <div className="top-meta"><span className="env-pill">UNPUBLISHED WORKFLOW</span><span className="avatar">AS</span></div>
-        </header>
-
-        <section className="hero" id="overview">
-          <div className="eyebrow"><span className="eyebrow-line" /> FORWARD-DEPLOYED ENGINEERING CASE STUDY</div>
-          <h1>AI Support<br /><em>Operations Agent.</em></h1>
-          <p className="hero-copy">A controlled automation system for support-ticket triage — designed around operational reliability, explicit human ownership, and measurable outcomes.</p>
-          <div className="hero-actions">
-            <a className="primary-button" href="#workflow">Explore the system <span>↘</span></a>
-            <a className="text-link" href="https://github.com/saifholsekar21-ops/acme-support-ops-agent" target="_blank" rel="noreferrer">Source repository ↗</a>
-          </div>
-          <div className="hero-foot">
-            <div><span className="mini-label">CLIENT</span><strong>Acme Support <small>· Fictional SaaS</small></strong></div>
-            <div><span className="mini-label">ORCHESTRATION</span><strong>n8n Cloud</strong></div>
-            <div><span className="mini-label">MODEL PROVIDER</span><strong>NVIDIA</strong></div>
-            <div><span className="mini-label">DEPLOYMENT</span><strong>Vercel · Case study UI</strong></div>
-          </div>
-        </section>
-
-        <section className="metrics-grid" aria-label="Project status metrics">
-          <article className="metric-card">
-            <span className="metric-label">WORKFLOW NODES</span><strong>22</strong><small>Current n8n draft graph</small>
-          </article>
-          <article className="metric-card">
-            <span className="metric-label">SCENARIOS VERIFIED</span><strong>{passed}<i> / {tests.length}</i></strong><small>Observed test cases, not a benchmark</small>
-          </article>
-          <article className="metric-card">
-            <span className="metric-label">PENDING RETEST</span><strong>1</strong><small>Corrected approval path</small>
-          </article>
-          <article className="metric-card">
-            <span className="metric-label">PRODUCTION TRAFFIC</span><strong>0</strong><small>Synthetic test data only</small>
-          </article>
-        </section>
-
-        <section className="section-block" id="workflow">
-          <div className="section-heading">
-            <div><div className="eyebrow">01 / SYSTEM DESIGN</div><h2>From ticket to <em>decision.</em></h2></div>
-            <span className="section-aside">5-STAGE PIPELINE</span>
-          </div>
-          <div className="workflow-panel">
-            {stages.map(([number, title, description], index) => (
-              <div className="stage" key={number}>
-                <div className="stage-number">{number}</div>
-                <div className="stage-main"><h3>{title}</h3><p>{description}</p></div>
-                <div className="stage-kind">{index === 1 ? "AI-ASSISTED" : index === 2 ? "DETERMINISTIC" : index === 3 ? "HUMAN GATE" : "WORKFLOW"}</div>
-                {index !== stages.length - 1 && <div className="stage-connector" />}
-              </div>
-            ))}
-          </div>
-          <div className="architecture-note"><span className="note-icon">i</span><p><strong>Architecture boundary:</strong> n8n is the orchestration backend. This Vercel site is a read-only case-study interface; it does not receive tickets, call the model, or expose the protected approval form.</p></div>
-        </section>
-
-        <section className="section-block" id="evaluation">
-          <div className="section-heading">
-            <div><div className="eyebrow">02 / VALIDATION</div><h2>Test evidence, <em>not claims.</em></h2></div>
-            <span className="section-aside">MANUAL SCENARIO TESTS</span>
-          </div>
-          <div className="evaluation-intro">
-            <p>These are observed workflow-path checks using synthetic tickets. They are not a statistically valid accuracy benchmark and do not establish production readiness.</p>
-            <div className="legend"><span className="legend-pass" /> Passed <span className="legend-retest" /> Retest required</div>
-          </div>
-          <div className="test-table">
-            <div className="test-head"><span>TEST / SCENARIO</span><span>EXPECTED</span><span>OBSERVED RESULT</span><span>STATUS</span></div>
-            {tests.map((test) => (
-              <div className="test-row-wrap" key={test.id}>
-                <button className="test-row" onClick={() => setExpanded(expanded === test.id ? null : test.id)}>
-                  <span className="test-name"><strong>{test.id}</strong><small>{test.scenario}</small></span>
-                  <span>{test.expected}</span>
-                  <span>{test.observed}</span>
-                  <span className={test.result === "Passed" ? "result-pass" : "result-retest"}>{test.result}</span>
-                </button>
-                {expanded === test.id && <div className="test-detail">{test.detail}</div>}
-              </div>
-            ))}
-          </div>
-        </section>
-
-        <section className="section-block" id="controls">
-          <div className="section-heading">
-            <div><div className="eyebrow">03 / SAFETY & OPERATIONS</div><h2>Human control is <em>the feature.</em></h2></div>
-            <span className="section-aside">GUARDRAILS</span>
-          </div>
-          <div className="controls-grid">
-            <article className="control-card"><span className="control-index">A</span><h3>Authenticated intake</h3><p>Webhook requests require header authentication. Missing and invalid credentials were tested against the endpoint.</p><span className="control-tag">ENABLED IN DRAFT</span></article>
-            <article className="control-card"><span className="control-index">B</span><h3>Confidence threshold</h3><p>Low-confidence outputs are routed to human review instead of being treated as final decisions.</p><span className="control-tag">THRESHOLD: 0.70</span></article>
-            <article className="control-card"><span className="control-index">C</span><h3>No autonomous customer actions</h3><p>No automatic refunds, account changes, or customer replies. Drafts are for manual handling only.</p><span className="control-tag">POLICY CONSTRAINT</span></article>
-            <article className="control-card"><span className="control-index">D</span><h3>Protected approval</h3><p>Reviewer access uses a separate Basic Auth credential. Approval authorizes a draft for manual sending, not automatic delivery.</p><span className="control-tag">HUMAN GATE</span></article>
-          </div>
-        </section>
-
-        <section className="closing-panel">
-          <div className="eyebrow">CURRENT DELIVERY STATE</div>
-          <h2>Built for controlled<br /><em>iteration.</em></h2>
-          <div className="delivery-list">
-            <div><span className="delivery-check">✓</span> Intake authentication and core triage paths tested</div>
-            <div><span className="delivery-check">✓</span> Deterministic review and escalation safeguards configured</div>
-            <div><span className="delivery-pending">○</span> Corrected approval / escalation / timeout paths need fresh end-to-end tests</div>
-            <div><span className="delivery-pending">○</span> 200-ticket holdout benchmark not yet run</div>
-            <div><span className="delivery-pending">○</span> No production ticketing integration or customer traffic</div>
-          </div>
-          <div className="closing-foot"><span>ACME SUPPORT / FDE PROJECT 01</span><span>BUILT WITH N8N + NVIDIA + VERCEL</span></div>
-        </section>
-
-        <footer className="footer"><span>© 2026 ACME SUPPORT — FICTIONAL CASE STUDY</span><span>NO REAL CUSTOMER DATA · NO PRODUCTION CLAIMS</span></footer>
-      </section>
-    </main>
-  );
+import {useCallback,useEffect,useMemo,useState} from "react";
+import type {Session,User} from "@supabase/supabase-js";
+import {getSupabase} from "@/lib/supabase";
+type Ticket={id:string;ticket_number:string;subject:string;message:string;category:string|null;priority:string|null;sentiment:string|null;department:string|null;confidence:number|null;ai_reason:string|null;draft_response:string|null;ai_action:string|null;status:string;review_status:string;created_at:string};
+type Profile={id:string;full_name:string|null;role:string};
+const fmt=(v:string)=>new Intl.DateTimeFormat("en-IN",{dateStyle:"medium",timeStyle:"short"}).format(new Date(v));
+const pretty=(v:string)=>v.replaceAll("_"," ").replace(/\b\w/g,x=>x.toUpperCase());
+export default function Home(){
+ const db=useMemo(()=>getSupabase(),[]),[session,setSession]=useState<Session|null>(null),[profile,setProfile]=useState<Profile|null>(null),[tickets,setTickets]=useState<Ticket[]>([]),[selected,setSelected]=useState<Ticket|null>(null),[events,setEvents]=useState<any[]>([]),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState(""),[mode,setMode]=useState<"signin"|"signup">("signin"),[email,setEmail]=useState(""),[password,setPassword]=useState(""),[name,setName]=useState(""),[subject,setSubject]=useState(""),[message,setMessage]=useState(""),[compose,setCompose]=useState(false),[filter,setFilter]=useState("all");
+ const staff=profile?.role==="admin"||profile?.role==="agent";
+ const refresh=useCallback(async(u:User)=>{if(!db)return;const [p,t]=await Promise.all([db.from("profiles").select("id,full_name,role").eq("id",u.id).maybeSingle(),db.from("tickets").select("*").order("created_at",{ascending:false}).limit(100)]);if(p.error)throw p.error;if(t.error)throw t.error;setProfile(p.data as Profile|null);setTickets((t.data??[]) as Ticket[])},[db]);
+ useEffect(()=>{if(!db){setLoading(false);return}let alive=true;db.auth.getSession().then(async({data})=>{if(!alive)return;setSession(data.session);if(data.session?.user)try{await refresh(data.session.user)}catch(e){setError(e instanceof Error?e.message:"Could not load workspace")}if(alive)setLoading(false)});const {data:sub}=db.auth.onAuthStateChange((_e,s)=>{setSession(s);if(s?.user)window.setTimeout(()=>refresh(s.user).catch(e=>setError(String(e))),0);else{setProfile(null);setTickets([]);setSelected(null)}});return()=>{alive=false;sub.subscription.unsubscribe()}},[db,refresh]);
+ useEffect(()=>{if(!db||!selected){setEvents([]);return}db.from("ticket_events").select("id,event_type,details,created_at").eq("ticket_id",selected.id).order("created_at",{ascending:false}).then(({data,error:e})=>e?setError(e.message):setEvents(data??[]))},[db,selected]);
+ async function auth(e:React.FormEvent<HTMLFormElement>){e.preventDefault();if(!db)return;setBusy(true);setError("");setNotice("");try{if(mode==="signup"){const {data,error:e}=await db.auth.signUp({email,password,options:{data:{full_name:name.trim()}}});if(e)throw e;if(data.session&&data.user){setSession(data.session);await refresh(data.user);setNotice("Account created. Your customer profile is ready.")}else{setNotice("Check your email to confirm your account, then sign in.");setMode("signin")}}else{const {data,error:e}=await db.auth.signInWithPassword({email,password});if(e)throw e;setSession(data.session);await refresh(data.user)}}catch(e){setError(e instanceof Error?e.message:"Authentication failed")}finally{setBusy(false)}}
+ async function createTicket(e:React.FormEvent<HTMLFormElement>){e.preventDefault();if(!db||!session?.user)return;setBusy(true);setError("");setNotice("");try{const {data,error:e}=await db.functions.invoke("submit-ticket",{body:{action:"create_ticket",subject,message}});if(e)throw e;setNotice(data?.message??"Ticket submitted.");setSubject("");setMessage("");setCompose(false);await refresh(session.user);if(data?.ticket?.id){const {data:f}=await db.from("tickets").select("*").eq("id",data.ticket.id).maybeSingle();if(f)setSelected(f as Ticket)}}catch(e){setError(e instanceof Error?e.message:"Ticket submission failed")}finally{setBusy(false)}}
+ async function review(t:Ticket,decision:"approve"|"escalate"){if(!db||!session?.user)return;setBusy(true);setError("");setNotice("");try{const {data,error:e}=await db.functions.invoke("submit-ticket",{body:{action:"review_ticket",ticket_id:t.id,decision}});if(e)throw e;setNotice(data?.message??"Review saved.");await refresh(session.user);const {data:f}=await db.from("tickets").select("*").eq("id",t.id).maybeSingle();if(f)setSelected(f as Ticket)}catch(e){setError(e instanceof Error?e.message:"Review failed")}finally{setBusy(false)}}
+ if(!db)return <main className="setup"><h1>Connect Acme Support</h1><p>Set the Supabase URL and publishable/anon key in Vercel, then redeploy.</p></main>;
+ if(loading)return <main className="loading">Loading workspace…</main>;
+ if(!session)return <main className="auth"><section className="auth-hero"><div className="brand"><b>A</b> ACME SUPPORT</div><div><small>SUPPORT, WITHOUT THE CHAOS</small><h1>Every ticket.<br/><i>Under control.</i></h1><p>Get help, track progress, and see every update in one secure workspace.</p></div><small>AI-ASSISTED TRIAGE · HUMAN-LED DECISIONS</small></section><section className="auth-form"><small>{mode==="signin"?"WELCOME BACK":"CREATE YOUR ACCOUNT"}</small><h2>{mode==="signin"?"Sign in to continue.":"Join Acme Support."}</h2><p>{mode==="signin"?"Access your support tickets and updates.":"Create an account to submit and track requests."}</p><form onSubmit={auth}>{mode==="signup"&&<label>Full name<input value={name} onChange={e=>setName(e.target.value)} required/></label>}<label>Email<input type="email" value={email} onChange={e=>setEmail(e.target.value)} required/></label><label>Password<input type="password" minLength={8} value={password} onChange={e=>setPassword(e.target.value)} required/></label><button disabled={busy}>{busy?"Please wait…":mode==="signin"?"Sign in →":"Create account →"}</button></form><p className="switch">{mode==="signin"?"New to Acme Support?":"Already have an account?"} <button onClick={()=>setMode(mode==="signin"?"signup":"signin")}>{mode==="signin"?"Create an account":"Sign in"}</button></p>{error&&<p className="error">{error}</p>}{notice&&<p className="notice">{notice}</p>}<small>New accounts receive customer access. Staff roles are assigned separately.</small></section></main>;
+ const visible=tickets.filter(t=>filter==="open"?!["closed","resolved"].includes(t.status):filter==="review"?["pending","awaiting_human_triage"].includes(t.review_status):filter==="closed"?["closed","resolved"].includes(t.status):true),open=tickets.filter(t=>!["closed","resolved"].includes(t.status)).length,pending=tickets.filter(t=>["pending","awaiting_human_triage"].includes(t.review_status)).length,canReview=staff&&selected&&!["approved_for_manual_send","escalated"].includes(selected.review_status),canApprove=selected&&selected.priority!=="Critical"&&selected.ai_action!=="refund_manual_review"&&selected.ai_action!=="escalate";
+ return <main className="app"><aside className="sidebar"><div className="brand"><b>A</b> ACME SUPPORT</div><small>WORKSPACE · LIVE DATA</small><nav><a href="#overview">⌂ Overview</a><a href="#tickets">▤ {staff?"All tickets":"My tickets"} ({tickets.length})</a>{staff&&<a href="#tickets">◷ Review queue ({pending})</a>}</nav><div className="user"><span>{(profile?.full_name||session.user.email||"U").slice(0,1).toUpperCase()}</span><div><b>{profile?.full_name||session.user.email}</b><small>{pretty(profile?.role??"customer")}</small></div><button onClick={()=>db.auth.signOut()}>↗</button></div></aside><section className="main" id="overview"><header>WORKSPACE / <b>{staff?"OPERATIONS OVERVIEW":"CUSTOMER PORTAL"}</b><span>● SECURE SESSION</span></header><div className="heading"><div><small>ACME SUPPORT / {staff?"AGENT CONSOLE":"CUSTOMER SPACE"}</small><h1>{staff?"Support, in focus.":"How can we help?"}</h1><p>{staff?"Review incoming requests, inspect AI recommendations, and make the final call.":"Create a support request and follow its progress."}</p></div>{!staff&&<button onClick={()=>setCompose(!compose)}>＋ New ticket</button>}</div>{error&&<p className="error">{error}</p>}{notice&&<p className="notice">{notice}</p>}<div className="stats"><article><small>{staff?"TOTAL TICKETS":"MY TICKETS"}</small><strong>{tickets.length}</strong></article><article><small>OPEN</small><strong>{open}</strong></article><article><small>NEEDS REVIEW</small><strong>{pending}</strong></article><article><small>ACCESS LEVEL</small><strong className="role">{pretty(profile?.role??"customer")}</strong></article></div>{compose&&!staff&&<section className="composer"><h2>Tell us what happened.</h2><form onSubmit={createTicket}><label>Subject<input minLength={4} maxLength={180} value={subject} onChange={e=>setSubject(e.target.value)} required/></label><label>Message<textarea minLength={10} maxLength={10000} rows={5} value={message} onChange={e=>setMessage(e.target.value)} required/></label><button disabled={busy}>{busy?"Submitting…":"Submit ticket →"}</button></form></section>}<section id="tickets"><div className="section-title"><div><small>{staff?"OPERATIONS QUEUE":"YOUR SUPPORT HISTORY"}</small><h2>{staff?"Incoming tickets.":"Your tickets."}</h2></div><div className="filters">{["all","open","review","closed"].map(v=><button className={filter===v?"active":""} key={v} onClick={()=>setFilter(v)}>{pretty(v)}</button>)}</div></div><div className="columns"><div className="ticket-list">{visible.length===0?<div className="empty"><b>No tickets yet.</b><p>{staff?"Customer requests will appear here.":"Your submitted requests will appear here."}</p>{!staff&&<button onClick={()=>setCompose(true)}>Create your first ticket</button>}</div>:visible.map(t=><button className={"ticket "+(selected?.id===t.id?"selected":"")} key={t.id} onClick={()=>setSelected(t)}><div><b>{t.ticket_number}</b><em>{t.priority||"Unclassified"}</em></div><strong>{t.subject}</strong><p>{t.message}</p><small>{fmt(t.created_at)} · {pretty(t.status)}</small></button>)}</div><aside className="detail">{!selected?<div className="empty">Select a ticket to inspect its details.</div>:<><small>{selected.ticket_number} · {selected.priority||"Unclassified"}</small><h2>{selected.subject}</h2><p className="message">{selected.message}</p><div className="ai"><b>✳ AI TRIAGE</b><div className="fields"><span>Category<strong>{selected.category||"Pending"}</strong></span><span>Department<strong>{selected.department||"Pending"}</strong></span><span>Sentiment<strong>{selected.sentiment||"Pending"}</strong></span><span>Confidence<strong>{selected.confidence==null?"—":Math.round(Number(selected.confidence)*100)+"%"}</strong></span></div>{selected.ai_reason&&<p><small>WHY THIS ROUTE</small>{selected.ai_reason}</p>}{selected.draft_response&&<p><small>DRAFT RESPONSE</small>{selected.draft_response}</p>}<p><small>REVIEW STATUS</small><b>{pretty(selected.review_status)}</b></p>{canReview&&<div className="actions">{canApprove&&<button disabled={busy} onClick={()=>review(selected,"approve")}>Approve for manual sending</button>}<button className="secondary" disabled={busy} onClick={()=>review(selected,"escalate")}>Escalate</button><small>Approval does not send a customer message or perform a refund.</small></div>}</div><div className="timeline"><small>ACTIVITY TIMELINE</small>{events.length?events.map(ev=><p key={ev.id}>{pretty(ev.event_type)} · {fmt(ev.created_at)}</p>):<p>No activity recorded yet.</p>}</div></>}</aside></div></section><footer>ACME SUPPORT · AI ASSISTS. PEOPLE DECIDE.</footer></section></main>;
 }
