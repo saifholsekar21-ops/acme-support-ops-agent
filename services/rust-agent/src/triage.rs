@@ -69,6 +69,12 @@ impl TriageResult {
             return Err("Model returned values outside the supported triage schema");
         }
 
+        if self.category == "Security Issue" {
+            self.security_flag = true;
+            if self.security_reason.as_deref().unwrap_or("").trim().is_empty() {
+                self.security_reason = Some("Ticket classified as a potential security issue.".into());
+            }
+        }
         if self.security_flag || self.priority == "Critical" {
             self.requires_human_review = true;
             self.recommended_action = "escalate_to_human".into();
