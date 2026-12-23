@@ -1,5 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { z } from "npm:zod@4.6.7";
+const ticketInputSchema=z.object({subject:z.string().trim().min(4).max(180),message:z.string().trim().min(10).max(10000)});
 const corsHeaders = {"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type","Access-Control-Allow-Methods":"POST, OPTIONS","Content-Type":"application/json"};
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:corsHeaders});
 Deno.serve(async(request:Request)=>{
@@ -18,8 +20,9 @@ Deno.serve(async(request:Request)=>{
  let body:Record<string,unknown>;try{body=await request.json()}catch{return json({error:"Invalid JSON body."},400)}
  if(body.action==="create_ticket"){
   if(profile.role!=="customer")return json({error:"Only customer accounts can submit tickets."},403);
-  const subject=typeof body.subject==="string"?body.subject.trim():"",message=typeof body.message==="string"?body.message.trim():"";
-  if(subject.length<4||subject.length>180||message.length<10||message.length>10000)return json({error:"Enter a subject (4–180 characters) and message (10–10,000 characters)."},400);
+  const parsed=ticketInputSchema.safeParse({subject:body.subject,message:body.message});
+  if(!parsed.success)return json({error:"Enter a subject (4–180 characters) and message (10–10,000 characters)."},400);
+  const {subject,message}=parsed.data;
   const {data:ticket,error:insertError}=await admin.from("tickets").insert({subject,message,customer_email:user.email??null,created_by:user.id,status:"triage_pending",review_status:"pending"}).select("*").single();
   if(insertError||!ticket)return json({error:"Ticket could not be created."},500);
   await admin.from("ticket_events").insert({ticket_id:ticket.id,actor_id:user.id,event_type:"ticket_created",details:{source:"customer_portal"}});
