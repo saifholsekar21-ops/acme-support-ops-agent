@@ -94,7 +94,7 @@ fn parse_json(raw: &str) -> Result<TriageResult, Box<dyn Error + Send + Sync>> {
     let start = without_fence.find('{').ok_or("No JSON object in model response")?;
     let end = without_fence.rfind('}').ok_or("Incomplete JSON object in model response")?;
     let mut result: TriageResult = serde_json::from_str(&without_fence[start..=end])?;
-    result.enforce_safety().map_err(|message| message.into())?;
+    result.enforce_safety().map_err(std::io::Error::other)?;
     Ok(result)
 }
 
