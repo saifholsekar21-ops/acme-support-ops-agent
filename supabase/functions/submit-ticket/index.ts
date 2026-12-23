@@ -93,7 +93,7 @@ Deno.serve(async(request:Request)=>{
    };
    const {data:updated,error:updateError}=await admin.from("tickets").update(update).eq("id",ticket.id).select("*").single();
    if(updateError)throw updateError;
-   await admin.from("ticket_events").insert({ticket_id:ticket.id,event_type:"ai_triage_completed",details:{category:update.category,priority:update.priority,confidence:update.confidence,action:update.ai_action,requires_human_review:result.requires_human_review===true,security_flag:result.security_flag===true}});
+   await admin.from("ticket_events").insert({ticket_id:ticket.id,event_type:"ai_triage_completed",details:{category:update.category,priority:update.priority,confidence:update.confidence,action:update.ai_action,requires_human_review:needsHumanReview,security_flag:securityFlag}});
    return json({message:"Ticket submitted and Rust AI triage completed. A support agent will review the recommendation.",ticket:updated},201);
   }catch{
    await admin.from("tickets").update({status:"awaiting_human_triage",review_status:"awaiting_human_triage"}).eq("id",ticket.id);
