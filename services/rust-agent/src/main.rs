@@ -66,6 +66,15 @@ async fn triage(
     }
 }
 
+fn build_app(state: AppState) -> Router {
+    Router::new()
+        .route("/health", get(health))
+        .route("/v1/triage", post(triage))
+        .layer(RequestBodyLimitLayer::new(32 * 1024))
+        .layer(TraceLayer::new_for_http())
+        .with_state(state)
+}
+
 #[tokio::main]
 async fn main() {
     dotenvy::dotenv().ok();
@@ -79,16 +88,64 @@ async fn main() {
         .unwrap_or_else(|_| "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning".to_string());
 
     let state = AppState { bearer_token: Arc::new(token), model: Arc::new(model) };
-    let app = Router::new()
-        .route("/health", get(health))
-        .route("/v1/triage", post(triage))
-        .layer(RequestBodyLimitLayer::new(32 * 1024))
-        .layer(TraceLayer::new_for_http())
-        .with_state(state);
+    let app = build_app(state);
 
     let port = env::var("PORT").unwrap_or_else(|_| "8080".into());
     let address: SocketAddr = format!("0.0.0.0:{port}").parse().expect("PORT must be a valid TCP port");
     let listener = tokio::net::TcpListener::bind(address).await.expect("failed to bind HTTP listener");
     info!(%address, "Acme Support Rust Agent listening");
     axum::serve(listener, app).await.expect("HTTP server failed");
+}
+
+#[cfg(test)]
+mod api_tests {
+    use super::*;
+    use axum::{body::Body, http::Request};
+    use tower::ServiceExt;
+
+    const TOKEN: &str = "test-only-token-that-is-at-least-32-chars";
+
+    fn app() -> Router {
+        build_app(AppState {
+            bearer_token: Arc::new(TOKEN.to_string()),
+            model: Arc::new("test-model".to_string()),
+        })
+    }
+
+    async fn post_json(auth: Option<&str>, body: &str) -> StatusCode {
+        let mut request = Request::builder()
+            .method("POST")
+            .uri("/v1/triage")
+            .header(header::CONTENT_TYPE, "application/json");
+        if let Some(token) = auth {
+            request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
+        }
+        app().oneshot(request.body(Body::from(body)).unwrap()).await.unwrap().status()
+    }
+
+    #[tokio::test]
+    async fn health_endpoint_is_public_and_healthy() {
+        let response = app().oneshot(Request::builder().uri("/health").body(Body::empty()).unwrap()).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn triage_rejects_missing_or_invalid_bearer_tokens() {
+        let body = r#"{"subject":"Login issue","message":"I cannot sign in to my account."}"#;
+        assert_eq!(post_json(None, body).await, StatusCode::UNAUTHORIZED);
+        assert_eq!(post_json(Some("wrong-token"), body).await, StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn triage_rejects_subject_and_message_outside_limits() {
+        let short_subject = r#"{"subject":"abc","message":"I cannot sign in to my account."}"#;
+        let short_message = r#"{"subject":"Login issue","message":"short"}"#;
+        assert_eq!(post_json(Some(TOKEN), short_subject).await, StatusCode::BAD_REQUEST);
+        assert_eq!(post_json(Some(TOKEN), short_message).await, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn triage_rejects_malformed_json_before_calling_provider() {
+        assert_eq!(post_json(Some(TOKEN), "{not-json").await, StatusCode::UNPROCESSABLE_ENTITY);
+    }
 }
