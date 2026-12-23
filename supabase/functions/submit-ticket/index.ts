@@ -4,6 +4,21 @@ import { z } from "npm:zod@4.6.7";
 import { Ratelimit } from "npm:@upstash/ratelimit@1.1.2";
 import { Redis } from "npm:@upstash/redis@1.41.1";
 const ticketInputSchema=z.object({subject:z.string().trim().min(4).max(180),message:z.string().trim().min(10).max(10000)});
+const triageResultSchema=z.object({
+ category:z.enum(["Technical Support","Account & Login","Billing & Payments","Subscription","Bug Report","Feature Request","General Inquiry","Security Issue","Other"]),
+ priority:z.enum(["Critical","High","Medium","Low"]),
+ sentiment:z.enum(["Positive","Neutral","Negative","Frustrated","Angry"]),
+ department:z.enum(["Technical Support","Billing Team","Account Support","Security Team","Product Team","General Support"]),
+ confidence:z.number().min(0).max(1),
+ reason:z.string().trim().min(1).max(1000),
+ summary:z.string().trim().min(1).max(500),
+ draft_response:z.string().trim().min(1).max(4000),
+ recommended_action:z.enum(["draft_for_agent_review","escalate_to_human","request_more_information"]),
+ requires_human_review:z.boolean(),
+ security_flag:z.boolean(),
+ security_reason:z.string().max(500).nullable(),
+ tags:z.array(z.string().trim().min(1).max(40)).max(10)
+});
 const corsHeaders = {"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type","Access-Control-Allow-Methods":"POST, OPTIONS","Content-Type":"application/json"};
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:corsHeaders});
 Deno.serve(async(request:Request)=>{
@@ -49,28 +64,33 @@ Deno.serve(async(request:Request)=>{
     body:JSON.stringify({subject,message}),
     signal:AbortSignal.timeout(120000)
    });
-   const result=await response.json().catch(()=>({}));
-   if(!response.ok){
+   const rawResult=await response.json().catch(()=>null);
+   if(!response.ok||!rawResult){
     await admin.from("tickets").update({status:"awaiting_human_triage",review_status:"awaiting_human_triage"}).eq("id",ticket.id);
     await admin.from("ticket_events").insert({ticket_id:ticket.id,event_type:"triage_failed",details:{http_status:response.status}});
     return json({message:"Ticket saved, but Rust AI triage did not complete. Manual review is required.",ticket},202);
    }
-   const update={
-    category:typeof result.category==="string"?result.category:"Unclassified",
-    priority:typeof result.priority==="string"?result.priority:"Unknown",
-    sentiment:typeof result.sentiment==="string"?result.sentiment:"Unknown",
-    department:typeof result.department==="string"?result.department:"Support Triage",
-    confidence:typeof result.confidence==="number"?result.confidence:0,
-    ai_reason:typeof result.reason==="string"?result.reason:"AI analysis completed.",
-    draft_response:typeof result.draft_response==="string"?result.draft_response:null,
-    ai_action:typeof result.recommended_action==="string"?result.recommended_action:"escalate_to_human",
-    status:"awaiting_review",
-    review_status:"pending"
-   };
-   if(result.requires_human_review===true||result.security_flag===true||update.priority==="Critical"){
-    update.status="awaiting_human_triage";
-    update.review_status="awaiting_human_triage";
+   const parsedResult=triageResultSchema.safeParse(rawResult);
+   if(!parsedResult.success){
+    await admin.from("tickets").update({status:"awaiting_human_triage",review_status:"awaiting_human_triage"}).eq("id",ticket.id);
+    await admin.from("ticket_events").insert({ticket_id:ticket.id,event_type:"triage_failed",details:{reason:"invalid_agent_response"}});
+    return json({message:"Ticket saved, but the agent returned an invalid result. Manual review is required.",ticket},202);
    }
+   const result=parsedResult.data;
+   const securityFlag=result.security_flag||result.category==="Security Issue";
+   const needsHumanReview=result.requires_human_review||securityFlag||result.priority==="Critical";
+   const update={
+    category:securityFlag?"Security Issue":result.category,
+    priority:result.priority,
+    sentiment:result.sentiment,
+    department:securityFlag?"Security Team":result.department,
+    confidence:result.confidence,
+    ai_reason:result.reason,
+    draft_response:result.draft_response,
+    ai_action:securityFlag||result.priority==="Critical"?"escalate_to_human":result.recommended_action,
+    status:needsHumanReview?"awaiting_human_triage":"awaiting_review",
+    review_status:needsHumanReview?"awaiting_human_triage":"pending"
+   };
    const {data:updated,error:updateError}=await admin.from("tickets").update(update).eq("id",ticket.id).select("*").single();
    if(updateError)throw updateError;
    await admin.from("ticket_events").insert({ticket_id:ticket.id,event_type:"ai_triage_completed",details:{category:update.category,priority:update.priority,confidence:update.confidence,action:update.ai_action,requires_human_review:result.requires_human_review===true,security_flag:result.security_flag===true}});
