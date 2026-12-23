@@ -1,0 +1,100 @@
+create table if not exists public.teams (
+  id uuid primary key default gen_random_uuid(),
+  name text not null unique check (char_length(trim(name)) between 2 and 80),
+  slug text not null unique check (slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$'),
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.team_members (
+  team_id uuid not null references public.teams(id) on delete cascade,
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  team_role text not null default 'member' check (team_role in ('member','lead')),
+  created_at timestamptz not null default now(),
+  primary key (team_id, user_id)
+);
+
+alter table public.tickets
+  add column if not exists team_id uuid references public.teams(id) on delete set null,
+  add column if not exists first_response_due_at timestamptz,
+  add column if not exists resolution_due_at timestamptz,
+  add column if not exists first_responded_at timestamptz,
+  add column if not exists resolved_at timestamptz;
+
+create index if not exists tickets_team_id_idx on public.tickets(team_id);
+create index if not exists tickets_assigned_to_idx on public.tickets(assigned_to);
+create index if not exists tickets_sla_due_idx on public.tickets(resolution_due_at) where resolved_at is null;
+
+create table if not exists public.ticket_comments (
+  id uuid primary key default gen_random_uuid(),
+  ticket_id uuid not null references public.tickets(id) on delete cascade,
+  author_id uuid references public.profiles(id) on delete set null,
+  body text not null check (char_length(trim(body)) between 1 and 10000),
+  is_internal boolean not null default false,
+  created_at timestamptz not null default now()
+);
+create index if not exists ticket_comments_ticket_created_idx on public.ticket_comments(ticket_id, created_at desc);
+
+create table if not exists public.knowledge_articles (
+  id uuid primary key default gen_random_uuid(),
+  title text not null check (char_length(trim(title)) between 3 and 180),
+  slug text not null unique check (slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$'),
+  summary text not null default '',
+  content text not null,
+  category text not null default 'General',
+  is_published boolean not null default false,
+  created_by uuid references public.profiles(id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists knowledge_articles_published_idx on public.knowledge_articles(is_published, updated_at desc);
+
+create table if not exists public.ticket_feedback (
+  id uuid primary key default gen_random_uuid(),
+  ticket_id uuid not null unique references public.tickets(id) on delete cascade,
+  customer_id uuid not null references public.profiles(id) on delete cascade,
+  rating smallint not null check (rating between 1 and 5),
+  comment text not null default '' check (char_length(comment) <= 2000),
+  created_at timestamptz not null default now()
+);
+create index if not exists ticket_feedback_created_idx on public.ticket_feedback(created_at desc);
+
+alter table public.teams enable row level security;
+alter table public.team_members enable row level security;
+alter table public.ticket_comments enable row level security;
+alter table public.knowledge_articles enable row level security;
+alter table public.ticket_feedback enable row level security;
+
+drop policy if exists "Staff view teams" on public.teams;
+create policy "Staff view teams" on public.teams for select to authenticated
+using (exists (select 1 from public.profiles p where p.id = (select auth.uid()) and p.role in ('agent','admin')));
+
+drop policy if exists "Users view team membership" on public.team_members;
+create policy "Users view team membership" on public.team_members for select to authenticated
+using (user_id = (select auth.uid()) or exists (select 1 from public.profiles p where p.id = (select auth.uid()) and p.role in ('agent','admin')));
+
+drop policy if exists "Users view permitted ticket comments" on public.ticket_comments;
+create policy "Users view permitted ticket comments" on public.ticket_comments for select to authenticated
+using (
+  exists (
+    select 1 from public.tickets t
+    where t.id = ticket_comments.ticket_id
+      and (
+        (t.created_by = (select auth.uid()) and ticket_comments.is_internal = false)
+        or exists (select 1 from public.profiles p where p.id = (select auth.uid()) and p.role in ('agent','admin'))
+      )
+  )
+);
+
+drop policy if exists "Users view published knowledge articles" on public.knowledge_articles;
+create policy "Users view published knowledge articles" on public.knowledge_articles for select to authenticated
+using (
+  is_published = true
+  or exists (select 1 from public.profiles p where p.id = (select auth.uid()) and p.role in ('agent','admin'))
+);
+
+drop policy if exists "Users view permitted ticket feedback" on public.ticket_feedback;
+create policy "Users view permitted ticket feedback" on public.ticket_feedback for select to authenticated
+using (
+  customer_id = (select auth.uid())
+  or exists (select 1 from public.profiles p where p.id = (select auth.uid()) and p.role in ('agent','admin'))
+);
