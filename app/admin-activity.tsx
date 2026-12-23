@@ -95,8 +95,9 @@ function ActivityContent({ db }: { db: SupabaseClient }) {
       Date.now() - new Date(event.created_at).getTime() < 86400000
   ).length;
 
-  const column = createColumnHelper<ActivityEvent>();
-  const columns = useMemo(() => [
+  const columns = useMemo(() => {
+    const column = createColumnHelper<ActivityEvent>();
+    return [
     column.accessor((row) => row.profiles?.full_name || row.user_id.slice(0, 8), {
       id: "user",
       header: "USER"
@@ -110,7 +111,8 @@ function ActivityContent({ db }: { db: SupabaseClient }) {
       header: "TIME",
       cell: (info) => new Date(info.getValue()).toLocaleString()
     })
-  ], []);
+    ];
+  }, []);
   const table = useReactTable({
     data: events,
     columns,
