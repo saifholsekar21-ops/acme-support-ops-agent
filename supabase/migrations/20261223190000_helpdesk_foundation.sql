@@ -182,3 +182,18 @@ create index if not exists ticket_events_actor_id_idx on public.ticket_events(ac
 create index if not exists ticket_feedback_customer_id_idx on public.ticket_feedback(customer_id);
 create index if not exists tickets_created_by_idx on public.tickets(created_by);
 drop index if exists public.tickets_sla_due_idx;
+
+
+-- Reopening a resolved ticket starts a fresh resolution window.
+create or replace function public.apply_ticket_sla()
+returns trigger language plpgsql set search_path = public as $$
+declare p text; first_minutes integer; resolution_minutes integer; priority_changed boolean; reopened boolean;
+begin
+  if tg_op = 'INSERT' then priority_changed := true; reopened := false;
+  else priority_changed := new.priority is distinct from old.priority; reopened := old.status in ('closed','resolved') and new.status not in ('closed','resolved'); end if;
+  p := lower(coalesce(new.priority, 'medium'));
+  case p when 'critical' then first_minutes := 15; resolution_minutes := 240; when 'high' then first_minutes := 60; resolution_minutes := 1440; when 'low' then first_minutes := 480; resolution_minutes := 7200; else first_minutes := 240; resolution_minutes := 4320; end case;
+  if priority_changed then if new.first_responded_at is null then new.first_response_due_at := coalesce(new.created_at, now()) + make_interval(mins => first_minutes); end if; if new.resolved_at is null then new.resolution_due_at := coalesce(new.created_at, now()) + make_interval(mins => resolution_minutes); end if; end if;
+  if new.status in ('closed','resolved') then new.resolved_at := coalesce(new.resolved_at, now()); elsif reopened then new.resolved_at := null; new.resolution_due_at := now() + make_interval(mins => resolution_minutes); end if;
+  return new;
+end; $$;
