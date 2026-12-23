@@ -47,7 +47,7 @@ Deno.serve(async(request:Request)=>{
     method:"POST",
     headers:{"Content-Type":"application/json","Authorization":"Bearer "+agentToken},
     body:JSON.stringify({subject,message}),
-    signal:AbortSignal.timeout(45000)
+    signal:AbortSignal.timeout(120000)
    });
    const result=await response.json().catch(()=>({}));
    if(!response.ok){
