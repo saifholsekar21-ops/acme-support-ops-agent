@@ -23,4 +23,6 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: services/rust-agent -> target
       - run: cargo test
