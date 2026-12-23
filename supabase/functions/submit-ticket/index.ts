@@ -1,0 +1,142 @@
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Content-Type": "application/json"
+};
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: corsHeaders });
+
+Deno.serve(async (request: Request) => {
+  if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
+
+  const url = Deno.env.get("SUPABASE_URL");
+  const anon = Deno.env.get("SUPABASE_ANON_KEY") ?? Deno.env.get("SUPABASE_PUBLISHABLE_KEY");
+  const service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!url || !anon || !service) return json({ error: "Server configuration is incomplete." }, 500);
+
+  const authorization = request.headers.get("Authorization") ?? "";
+  const token = authorization.replace(/^Bearer\s+/i, "");
+  if (!token || token === authorization) return json({ error: "Sign in is required." }, 401);
+
+  const authClient = createClient(url, anon, { global: { headers: { Authorization: "Bearer " + token } } });
+  const { data: authData, error: authError } = await authClient.auth.getUser(token);
+  if (authError || !authData.user) return json({ error: "Your session is invalid or expired." }, 401);
+
+  const admin = createClient(url, service, { auth: { persistSession: false, autoRefreshToken: false } });
+  const user = authData.user;
+  const { data: profile } = await admin.from("profiles").select("role").eq("id", user.id).maybeSingle();
+  if (!profile) return json({ error: "Your account profile is not ready. Sign out and sign in again." }, 403);
+
+  let body: Record<string, unknown>;
+  try { body = await request.json(); } catch { return json({ error: "Request body must be valid JSON." }, 400); }
+
+  if (body.action === "create_ticket") {
+    if (profile.role !== "customer") return json({ error: "Only customer accounts can submit tickets." }, 403);
+    const subject = typeof body.subject === "string" ? body.subject.trim() : "";
+    const message = typeof body.message === "string" ? body.message.trim() : "";
+    if (subject.length < 4 || subject.length > 180 || message.length < 10 || message.length > 10000) {
+      return json({ error: "Enter a subject (4–180 characters) and message (10–10,000 characters)." }, 400);
+    }
+
+    const { data: ticket, error: insertError } = await admin.from("tickets").insert({
+      subject, message, customer_email: user.email ?? null, created_by: user.id,
+      status: "triage_pending", review_status: "pending"
+    }).select("*").single();
+    if (insertError || !ticket) return json({ error: "Ticket could not be created." }, 500);
+
+    await admin.from("ticket_events").insert({
+      ticket_id: ticket.id, actor_id: user.id, event_type: "ticket_created",
+      details: { source: "customer_portal" }
+    });
+
+    const webhookUrl = Deno.env.get("N8N_WEBHOOK_URL");
+    const webhookToken = Deno.env.get("N8N_WEBHOOK_TOKEN");
+    if (!webhookUrl || !webhookToken) {
+      await admin.from("tickets").update({ status: "awaiting_human_triage", review_status: "awaiting_human_triage" }).eq("id", ticket.id);
+      await admin.from("ticket_events").insert({
+        ticket_id: ticket.id, event_type: "automation_not_configured",
+        details: { message: "Ticket saved; n8n webhook secrets are not configured." }
+      });
+      return json({ message: "Ticket saved. It is waiting for the support team; automated triage is not configured yet.", ticket }, 202);
+    }
+
+    try {
+      const response = await fetch(webhookUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-acme-webhook-token": webhookToken },
+        body: JSON.stringify({
+          ticket_id: ticket.id, customer: user.email ?? "Authenticated customer",
+          subject, message, channel: "customer_portal"
+        }),
+        signal: AbortSignal.timeout(45000)
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        await admin.from("tickets").update({ status: "awaiting_human_triage", review_status: "awaiting_human_triage" }).eq("id", ticket.id);
+        await admin.from("ticket_events").insert({
+          ticket_id: ticket.id, event_type: "triage_failed",
+          details: { http_status: response.status, message: "Automation did not return a successful response." }
+        });
+        return json({ message: "Ticket saved, but automated triage failed. The support team must review it manually.", ticket: { ...ticket, status: "awaiting_human_triage" } }, 202);
+      }
+
+      const update = {
+        category: typeof result.category === "string" ? result.category : null,
+        priority: typeof result.priority === "string" ? result.priority : null,
+        sentiment: typeof result.sentiment === "string" ? result.sentiment : null,
+        department: typeof result.department === "string" ? result.department : null,
+        confidence: typeof result.confidence === "number" ? result.confidence : null,
+        ai_reason: typeof result.reason === "string" ? result.reason : null,
+        draft_response: typeof result.draft_response === "string" ? result.draft_response : null,
+        ai_action: typeof result.action === "string" ? result.action : null,
+        status: "awaiting_review", review_status: "pending"
+      };
+      const { data: updated, error: updateError } = await admin.from("tickets").update(update).eq("id", ticket.id).select("*").single();
+      if (updateError) throw updateError;
+      await admin.from("ticket_events").insert({
+        ticket_id: ticket.id, event_type: "ai_triage_completed",
+        details: { category: update.category, priority: update.priority, confidence: update.confidence, action: update.ai_action }
+      });
+      return json({ message: "Ticket submitted and AI triage completed. A support agent will review the recommendation.", ticket: updated }, 201);
+    } catch (_error) {
+      await admin.from("tickets").update({ status: "awaiting_human_triage", review_status: "awaiting_human_triage" }).eq("id", ticket.id);
+      await admin.from("ticket_events").insert({
+        ticket_id: ticket.id, event_type: "triage_failed",
+        details: { message: "Automation request failed; ticket requires manual triage." }
+      });
+      return json({ message: "Ticket saved, but automated triage is unavailable. The support team must review it manually.", ticket: { ...ticket, status: "awaiting_human_triage" } }, 202);
+    }
+  }
+
+  if (body.action === "review_ticket") {
+    if (!["admin", "agent"].includes(profile.role)) return json({ error: "Only support staff can review tickets." }, 403);
+    const ticketId = typeof body.ticket_id === "string" ? body.ticket_id : "";
+    const decision = body.decision;
+    if (!ticketId || !["approve", "escalate"].includes(String(decision))) return json({ error: "A ticket ID and valid review decision are required." }, 400);
+    const { data: ticket } = await admin.from("tickets").select("*").eq("id", ticketId).maybeSingle();
+    if (!ticket) return json({ error: "Ticket not found." }, 404);
+    if (ticket.priority === "Critical" && decision === "approve") return json({ error: "Critical tickets must be escalated." }, 409);
+    if (ticket.ai_action === "refund_manual_review" && decision === "approve") return json({ error: "Refund requests require specialist handling and cannot be approved as a normal draft." }, 409);
+
+    const approved = decision === "approve";
+    const { data: updated, error: updateError } = await admin.from("tickets").update({
+      status: approved ? "draft_approved_for_manual_send" : "escalated",
+      review_status: approved ? "approved_for_manual_send" : "escalated",
+      assigned_to: user.id
+    }).eq("id", ticketId).select("*").single();
+    if (updateError) return json({ error: "Review decision could not be saved." }, 500);
+    await admin.from("ticket_events").insert({
+      ticket_id: ticketId, actor_id: user.id,
+      event_type: approved ? "draft_approved_for_manual_send" : "ticket_escalated",
+      details: { decision: approved ? "approve" : "escalate", automatic_customer_action: false }
+    });
+    return json({ message: approved ? "Draft approved for manual sending. No customer message was sent." : "Ticket escalated to the support team.", ticket: updated });
+  }
+
+  return json({ error: "Unknown action." }, 400);
+});
