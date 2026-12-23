@@ -172,3 +172,13 @@ begin
   end if;
   return new;
 end; $$;
+
+
+-- Cover foreign keys used in joins and policy checks; remove the duplicate resolution index.
+create index if not exists knowledge_articles_created_by_idx on public.knowledge_articles(created_by);
+create index if not exists team_members_user_id_idx on public.team_members(user_id);
+create index if not exists ticket_comments_author_id_idx on public.ticket_comments(author_id);
+create index if not exists ticket_events_actor_id_idx on public.ticket_events(actor_id);
+create index if not exists ticket_feedback_customer_id_idx on public.ticket_feedback(customer_id);
+create index if not exists tickets_created_by_idx on public.tickets(created_by);
+drop index if exists public.tickets_sla_due_idx;
