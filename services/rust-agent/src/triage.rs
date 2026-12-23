@@ -69,8 +69,20 @@ impl TriageResult {
             return Err("Model returned values outside the supported triage schema");
         }
 
-        if self.category == "Security Issue" {
+        if self.reason.trim().is_empty() || self.reason.chars().count() > 1_000
+            || self.summary.trim().is_empty() || self.summary.chars().count() > 500
+            || self.draft_response.trim().is_empty() || self.draft_response.chars().count() > 4_000
+            || self.tags.len() > 10
+            || self.tags.iter().any(|tag| tag.trim().is_empty() || tag.chars().count() > 40)
+            || self.security_reason.as_ref().is_some_and(|reason| reason.chars().count() > 500)
+        {
+            return Err("Model returned empty or oversized triage content");
+        }
+
+        if self.category == "Security Issue" || self.security_flag {
             self.security_flag = true;
+            self.category = "Security Issue".into();
+            self.department = "Security Team".into();
             if self.security_reason.as_deref().unwrap_or("").trim().is_empty() {
                 self.security_reason = Some("Ticket classified as a potential security issue.".into());
             }
@@ -185,6 +197,30 @@ mod tests {
     fn invalid_categories_are_rejected() {
         let mut result = valid_result();
         result.category = "Made up".into();
+        assert!(result.enforce_safety().is_err());
+    }
+
+    #[test]
+    fn security_flags_force_security_routing_and_escalation() {
+        let mut result = valid_result();
+        result.security_flag = true;
+        result.security_reason = None;
+        result.enforce_safety().unwrap();
+        assert_eq!(result.category, "Security Issue");
+        assert_eq!(result.department, "Security Team");
+        assert_eq!(result.recommended_action, "escalate_to_human");
+        assert!(result.requires_human_review);
+        assert!(result.security_reason.is_some());
+    }
+
+    #[test]
+    fn empty_or_oversized_model_content_is_rejected() {
+        let mut result = valid_result();
+        result.draft_response.clear();
+        assert!(result.enforce_safety().is_err());
+
+        let mut result = valid_result();
+        result.tags = vec!["tag".into(); 11];
         assert!(result.enforce_safety().is_err());
     }
 }
