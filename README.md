@@ -30,3 +30,24 @@ Supabase service role key remains platform-managed and server-side only. Never a
 - No automatic refunds, account changes or customer-impacting actions.
 - Customer text is untrusted input.
 - Keep ticket triage in human review until the Rust service has passed build, unit and live synthetic-ticket tests.
+
+
+## Standalone Rust AI agent
+
+The ticket triage engine is a separate Rust service under `services/rust-agent`, built with the open-source [Rig framework](https://github.com/0xPlaygrounds/rig). It calls NVIDIA NIM through its OpenAI-compatible Chat Completions endpoint. It does not depend on n8n.
+
+### Deploy a test instance
+
+A Render Blueprint is included at `render.yaml`. Connect this repository to Render and deploy the Blueprint using branch `feat/rust-support-agent`. Render's free web services are suitable for evaluation only: they sleep after 15 minutes without inbound traffic and can take about a minute to wake. Do not rely on the free tier for production support SLAs.
+
+Configure these secrets in the Rust service's hosting dashboard:
+- `NVIDIA_API_KEY`: NVIDIA API key.
+- `RUST_AGENT_TOKEN`: a separate random secret of at least 32 characters.
+
+After deployment, copy the service's HTTPS base URL. In Supabase Edge Function secrets, set:
+- `RUST_AGENT_URL`: the service base URL (for example, `https://your-service.onrender.com`).
+- `RUST_AGENT_TOKEN`: exactly the same random secret as the Rust service.
+
+The Supabase Edge Function now calls `POST /v1/triage` directly. If the service is unavailable, the ticket is saved and moved to human review. No secret belongs in browser code or GitHub.
+
+The new service is not production-ready until GitHub Actions passes, the container builds, and synthetic ticket tests pass against the deployed service.
