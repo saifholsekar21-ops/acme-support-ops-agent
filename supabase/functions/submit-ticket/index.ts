@@ -1,6 +1,8 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { z } from "npm:zod@4.6.7";
+import { Ratelimit } from "npm:@upstash/ratelimit@1.1.2";
+import { Redis } from "npm:@upstash/redis@1.41.1";
 const ticketInputSchema=z.object({subject:z.string().trim().min(4).max(180),message:z.string().trim().min(10).max(10000)});
 const corsHeaders = {"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type","Access-Control-Allow-Methods":"POST, OPTIONS","Content-Type":"application/json"};
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:corsHeaders});
@@ -20,6 +22,14 @@ Deno.serve(async(request:Request)=>{
  let body:Record<string,unknown>;try{body=await request.json()}catch{return json({error:"Invalid JSON body."},400)}
  if(body.action==="create_ticket"){
   if(profile.role!=="customer")return json({error:"Only customer accounts can submit tickets."},403);
+  const redisUrl=Deno.env.get("UPSTASH_REDIS_REST_URL"),redisToken=Deno.env.get("UPSTASH_REDIS_REST_TOKEN");
+  if(redisUrl&&redisToken){
+   try{
+    const limiter=new Ratelimit({redis:new Redis({url:redisUrl,token:redisToken}),limiter:Ratelimit.slidingWindow(10,"1 m"),prefix:"acme:ticket-submit"});
+    const limit=await limiter.limit(user.id);
+    if(!limit.success)return json({error:"Too many ticket submissions. Please try again shortly."},429);
+   }catch{return json({error:"Ticket protection is temporarily unavailable. Please retry shortly."},503)}
+  }
   const parsed=ticketInputSchema.safeParse({subject:body.subject,message:body.message});
   if(!parsed.success)return json({error:"Enter a subject (4–180 characters) and message (10–10,000 characters)."},400);
   const {subject,message}=parsed.data;
