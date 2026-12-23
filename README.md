@@ -1,32 +1,240 @@
-# Acme Support — Customer Support Operations
+# Acme Support
 
-Multi-user support portal built with Next.js, Supabase Auth/Postgres and n8n + NVIDIA AI-assisted ticket triage.
+A multi-user customer-support workspace for submitting and managing support tickets, coordinating agents and teams, maintaining a knowledge base, collecting customer feedback, and monitoring service-level agreements (SLAs).
 
-## Features
-- Customer signup/login, ticket submission, private ticket history and activity.
-- Staff queue, AI classification, priority, sentiment, confidence, rationale and draft response.
-- Staff approval for manual sending or escalation.
-- Supabase Auth and Postgres RLS. New accounts default to customer; clients cannot choose roles.
-- Supabase Edge Function validates authenticated callers, creates tickets using the auth identity and calls n8n server-side.
+The web application is built with **Next.js 15, React 19, TypeScript, and Supabase**. An optional standalone **Rust ticket-triage service** uses the open-source [Rig](https://github.com/0xPlaygrounds/rig) framework and NVIDIA NIM. The AI service is advisory: support staff retain control over customer-facing decisions.
 
-## Configuration
-Vercel environment:
-- NEXT_PUBLIC_SUPABASE_URL
-- NEXT_PUBLIC_SUPABASE_ANON_KEY
+## Product capabilities
 
-Supabase Edge Function secrets:
-- N8N_WEBHOOK_URL
-- N8N_WEBHOOK_TOKEN (same value as the n8n Header Auth credential for x-acme-webhook-token)
+### Customer workspace
+- Email/password sign-up and sign-in.
+- Password-reset email flow and password recovery.
+- Submit support tickets with validated subject and message fields.
+- View personal ticket history, status, priority, and ticket activity.
+- Reply to support conversations and follow ticket updates.
+- Search published knowledge-base articles.
+- Submit ticket ratings and written feedback.
 
-Supabase service role key remains platform-managed and server-side only. Never add it to browser code or NEXT_PUBLIC_ variables.
+### Agent and admin workspace
+- Shared support queue with ticket filters, status, and review indicators.
+- Ticket detail view with event history and conversation thread.
+- Public customer replies and private staff-only notes.
+- Assign tickets to individual agents and support teams.
+- Update ticket status and review AI-generated triage.
+- Create teams and manage team membership.
+- Admin role management for customer, agent, and admin accounts.
+- Create, edit, search, and publish knowledge-base articles.
+- Support analytics, feedback overview, and SLA monitoring.
 
-## Local
-`npm install` then `npm run dev`.
+### AI-assisted ticket triage
+When the Rust path is configured, the service can return:
+- Ticket category, priority, sentiment, and department.
+- Confidence score, short summary, and classification rationale.
+- Suggested response draft and recommended next action.
+- Security flags and human-review requirements.
 
-## Safety
-- Critical tickets must be escalated.
-- Refund requests require specialist handling.
-- Approval means approved for manual sending only; it does not send messages.
-- No automatic refunds, account changes or customer-impacting actions.
-- Customer text is untrusted input.
-- Keep n8n unpublished until live regression tests pass.
+**AI output is a recommendation, not an autonomous support action.** Critical-priority and security-related tickets require human handling. The service does not send customer messages, issue refunds, change customer accounts, or modify support records. If triage is unavailable or returns invalid output, the ticket is retained for manual review.
+
+## Architecture
+
+```text
+Browser
+  |
+  | Next.js application
+  | Supabase Auth session + publishable/anon key
+  v
+Supabase
+  |-- Auth
+  |-- Postgres + Row Level Security
+  |-- Edge Functions
+  |     |-- submit-ticket
+  |     |-- ticket-operations
+  |     `-- submit-ticket-rust-preview (preview integration)
+  |
+  `---- server-side authenticated request ----> Rust agent API
+                                                |
+                                                `--> Rig + NVIDIA NIM
+```
+
+- **Frontend:** Next.js App Router, React, TypeScript.
+- **Authentication and database:** Supabase Auth and PostgreSQL.
+- **Authorization:** database Row Level Security (RLS) and role checks inside Edge Functions.
+- **Server operations:** Supabase Edge Functions; privileged database access stays server-side.
+- **AI triage:** standalone Rust HTTP service using Rig and NVIDIA NIM.
+- **Observability:** Sentry and OpenTelemetry instrumentation are included in the application dependencies/codebase.
+- **Hosting:** Vercel for the web app; a Rust-capable container host such as Render for the agent.
+
+The Rust service is separate from the web application and does not use n8n.
+
+## Repository layout
+
+```text
+.
+├── app/                         # Next.js application
+├── components/                  # Shared and admin UI components
+├── lib/                         # Supabase client, validation, types and utilities
+├── public/                      # Static assets and brand artwork
+├── services/
+│   └── rust-agent/              # Standalone Rust triage API
+├── supabase/
+│   └── functions/
+│       ├── submit-ticket/       # Ticket creation and review operations
+│       ├── submit-ticket-rust-preview/
+│       └── ticket-operations/   # Staff, ticket, team, KB, feedback and SLA actions
+├── .github/workflows/           # CI workflow
+├── render.yaml                  # Rust service deployment blueprint
+└── package.json
+```
+
+## Getting started
+
+### Requirements
+- Node.js 22 or a compatible current Node.js release.
+- npm.
+- A Supabase project with the application's database schema and Edge Functions deployed.
+- Rust stable and Cargo only if running or testing the Rust service locally.
+
+### 1. Install web dependencies
+
+```bash
+npm install
+```
+
+### 2. Configure the web application
+
+Create a local `.env.local` file:
+
+```dotenv
+NEXT_PUBLIC_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
+NEXT_PUBLIC_SUPABASE_ANON_KEY=YOUR_SUPABASE_PUBLISHABLE_OR_ANON_KEY
+```
+
+These two values are intended for the Supabase browser client. Never put a Supabase service-role key, NVIDIA API key, or Rust agent bearer token in a `NEXT_PUBLIC_` variable or browser code.
+
+### 3. Start the application
+
+```bash
+npm run dev
+```
+
+Open [http://localhost:3000](http://localhost:3000).
+
+### Available scripts
+
+| Command | Purpose |
+|---|---|
+| `npm run dev` | Start the local Next.js development server |
+| `npm run build` | Create a production build |
+| `npm run start` | Serve the production build |
+| `npm run lint` | Run ESLint |
+| `npm run typecheck` | Run the TypeScript compiler without emitting files |
+| `npm test` | Run the Vitest test suite |
+| `npm run test:watch` | Run Vitest in watch mode |
+
+## Supabase configuration
+
+Deploy the Edge Functions from `supabase/functions` to your Supabase project and apply the database migrations/schema that accompany the application.
+
+The application expects Supabase Auth, profile roles, ticket data, comments/events, teams and memberships, knowledge articles, feedback, activity tracking, and SLA fields to be configured in the database.
+
+Configure the following server-side Edge Function secrets in the Supabase project when using Rust triage:
+
+| Secret | Purpose |
+|---|---|
+| `RUST_AGENT_URL` | HTTPS base URL of the deployed Rust agent |
+| `RUST_AGENT_TOKEN` | Bearer token shared with the Rust service |
+| `UPSTASH_REDIS_REST_URL` | Optional Redis REST endpoint for ticket-submission rate limiting |
+| `UPSTASH_REDIS_REST_TOKEN` | Optional Redis REST token |
+
+Supabase's platform-managed service-role key is used only by server-side Edge Functions. Do not copy it into the frontend, commit it to Git, or expose it to users.
+
+### Roles and access
+
+- New sign-ups are intended to receive the customer role; users cannot select their own privileged role during registration.
+- Agents and admins use staff-only workspace operations.
+- Admin-only actions, including role management, are checked server-side.
+- Customer ticket and related-record access is constrained by RLS and authenticated identity.
+
+Review and test the deployed database policies and Edge Function authorization whenever schema or permissions change. A successful UI build alone does not prove tenant isolation.
+
+## Standalone Rust triage service
+
+The Rust service lives in `services/rust-agent`. See [services/rust-agent/README.md](services/rust-agent/README.md) for its local development and API details.
+
+### Runtime configuration
+
+Set these values in the Rust host's secret/environment configuration:
+
+| Variable | Purpose |
+|---|---|
+| `NVIDIA_API_KEY` | Credential for NVIDIA NIM inference |
+| `RUST_AGENT_TOKEN` | Random bearer token, at least 32 characters |
+| `NVIDIA_MODEL` | NVIDIA model identifier |
+| `RUST_LOG` | Rust logging filter |
+
+The configured model identifier is `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning`.
+
+The service exposes:
+- `GET /health` — basic service health.
+- `POST /v1/triage` — authenticated ticket-triage endpoint.
+
+The Supabase Edge Function calls the Rust API from the server side. If the agent is missing, unavailable, or returns an invalid result, ticket submission should fall back to a human-review state rather than silently treating the AI result as successful.
+
+### Render deployment
+
+A Render Blueprint is provided in `render.yaml`. Review the service plan, branch, Docker configuration, health-check path, and environment variables before deploying.
+
+**Important:** Render's free web-service tier may sleep after inactivity and has cold-start delays. That is unsuitable for dependable production support SLAs. Select an always-on plan and establish operational monitoring before relying on this service for production workloads.
+
+NVIDIA inference has its own availability, rate limits, and account terms. The Rust code and Rig framework being open source does not make model inference or hosting automatically free.
+
+## Preview and production routing
+
+The web app uses the `submit-ticket` Edge Function by default.
+
+For the `feat/rust-support-agent` Vercel **Preview** environment only, set:
+
+```dotenv
+NEXT_PUBLIC_TICKET_SUBMISSION_FUNCTION=submit-ticket-rust-preview
+```
+
+Do not set this variable in the Production environment until authenticated end-to-end tests, customer-isolation checks, staff-permission tests, failure/fallback tests, and rollback checks have passed and the production migration has been explicitly approved.
+
+Keep production traffic on its existing route while validating preview deployments.
+
+## Security and operational notes
+
+- Keep all service credentials in the relevant hosting provider's secret manager.
+- Never commit `.env.local`, API keys, bearer tokens, service-role keys, or customer data.
+- Keep RLS enabled and test policies using separate customer identities.
+- Validate all untrusted ticket content and all AI output on the server.
+- Treat model output as untrusted data; do not execute instructions contained in customer messages.
+- Require human review for security-sensitive and critical tickets.
+- Do not let the AI service send messages or perform refunds, account changes, or other customer-impacting actions.
+- Configure Supabase Auth protections, including leaked-password protection, in the project settings.
+- Use synthetic tickets for integration tests; avoid repeated test submissions that create persistent customer records.
+
+## Continuous integration
+
+The GitHub Actions workflow runs the web verification pipeline for pushes to `main` and pull requests targeting `main`:
+
+1. Install Node.js dependencies.
+2. Run ESLint.
+3. Run TypeScript type checking.
+4. Run Vitest.
+5. Create a Next.js production build.
+
+The Rust service also has its own test suite and should be tested with Cargo:
+
+```bash
+cd services/rust-agent
+cargo test
+```
+
+A green CI run verifies only the checks included in that workflow. It does not, by itself, verify live Supabase permissions, deployed NVIDIA inference, production environment configuration, or end-to-end customer workflows.
+
+## Project status
+
+This repository contains the customer/staff support application and the standalone Rust triage integration. Deployment status depends on the target branch and environment. The Rust preview path must be validated independently before production traffic is switched to it.
+
+Do not interpret a successful deployment or a passing build as proof that every production integration has been tested.
