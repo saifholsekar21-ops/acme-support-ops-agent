@@ -161,3 +161,14 @@ begin
   if new.is_internal = false then update public.tickets set first_responded_at = coalesce(first_responded_at, new.created_at), updated_at = now() where id = new.ticket_id; end if;
   return new;
 end; $$;
+
+
+-- Count only staff-authored public replies toward the first-response SLA.
+create or replace function public.mark_first_response()
+returns trigger language plpgsql set search_path = public as $$
+begin
+  if new.is_internal = false and exists (select 1 from public.profiles p where p.id = new.author_id and p.role in ('agent','admin')) then
+    update public.tickets set first_responded_at = coalesce(first_responded_at, new.created_at), updated_at = now() where id = new.ticket_id;
+  end if;
+  return new;
+end; $$;
