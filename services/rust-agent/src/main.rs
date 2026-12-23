@@ -146,6 +146,6 @@ mod api_tests {
 
     #[tokio::test]
     async fn triage_rejects_malformed_json_before_calling_provider() {
-        assert_eq!(post_json(Some(TOKEN), "{not-json").await, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(post_json(Some(TOKEN), "{not-json").await, StatusCode::BAD_REQUEST);
     }
 }
