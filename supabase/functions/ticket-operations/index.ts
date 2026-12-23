@@ -62,7 +62,7 @@ Deno.serve(async (request: Request) => {
     const firstMet = firstEligible.filter(t => t.first_responded_at && new Date(t.first_responded_at).getTime() <= new Date(t.first_response_due_at!).getTime()).length;
     const resolutionMet = resolutionEligible.filter(t => t.resolved_at && new Date(t.resolved_at).getTime() <= new Date(t.resolution_due_at!).getTime()).length;
     const firstBreached = openRows.filter(t => !t.first_responded_at && t.first_response_due_at && new Date(t.first_response_due_at).getTime() < now).length;
-    const resolutionBreached = openRows.filter(t => t.resolution_due_at && new Date(t.resolution_due_at).getTime() < now).length;
+    const resolutionBreaches = openRows.filter(t => t.resolution_due_at && new Date(t.resolution_due_at).getTime() < now).length;
     const avgResolutionHours = (() => {
       const durations = rows.filter(t => t.resolved_at).map(t => (new Date(t.resolved_at!).getTime() - new Date(t.created_at).getTime()) / 3600000).filter(n => n >= 0);
       return durations.length ? Math.round(durations.reduce((a, b) => a + b, 0) / durations.length * 10) / 10 : null;
