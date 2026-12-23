@@ -1,0 +1,94 @@
+mod triage;
+
+use axum::{
+    extract::State,
+    http::{header, HeaderMap, StatusCode},
+    response::IntoResponse,
+    routing::{get, post},
+    Json, Router,
+};
+use serde::{Deserialize, Serialize};
+use std::{env, net::SocketAddr, sync::Arc};
+use subtle::ConstantTimeEq;
+use tower_http::{limit::RequestBodyLimitLayer, trace::TraceLayer};
+use tracing::{error, info};
+
+#[derive(Clone)]
+struct AppState {
+    bearer_token: Arc<String>,
+    model: Arc<String>,
+}
+
+#[derive(Deserialize)]
+struct TriageRequest {
+    subject: String,
+    message: String,
+}
+
+#[derive(Serialize)]
+struct ErrorResponse {
+    error: &'static str,
+}
+
+async fn health() -> impl IntoResponse {
+    (StatusCode::OK, Json(serde_json::json!({ "status": "ok", "service": "acme-support-rust-agent" })))
+}
+
+async fn triage(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(input): Json<TriageRequest>,
+) -> Result<Json<triage::TriageResult>, (StatusCode, Json<ErrorResponse>)> {
+    let supplied = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "))
+        .unwrap_or("");
+
+    let expected = state.bearer_token.as_bytes();
+    let actual = supplied.as_bytes();
+    if expected.len() != actual.len() || !bool::from(expected.ct_eq(actual)) {
+        return Err((StatusCode::UNAUTHORIZED, Json(ErrorResponse { error: "Unauthorized" })));
+    }
+
+    let subject = input.subject.trim();
+    let message = input.message.trim();
+    if !(4..=180).contains(&subject.chars().count()) || !(10..=10_000).contains(&message.chars().count()) {
+        return Err((StatusCode::BAD_REQUEST, Json(ErrorResponse { error: "Invalid ticket subject or message" })));
+    }
+
+    match triage::classify(subject, message, state.model.as_str()).await {
+        Ok(result) => Ok(Json(result)),
+        Err(err) => {
+            error!(error = %err, "Ticket triage failed");
+            Err((StatusCode::BAD_GATEWAY, Json(ErrorResponse { error: "AI triage unavailable; send ticket for human review" })))
+        }
+    }
+}
+
+#[tokio::main]
+async fn main() {
+    dotenvy::dotenv().ok();
+    tracing_subscriber::fmt()
+        .with_env_filter(env::var("RUST_LOG").unwrap_or_else(|_| "info,tower_http=info".into()))
+        .init();
+
+    let token = env::var("RUST_AGENT_TOKEN").expect("RUST_AGENT_TOKEN must be configured");
+    assert!(token.len() >= 32, "RUST_AGENT_TOKEN must contain at least 32 characters");
+    let model = env::var("NVIDIA_MODEL")
+        .unwrap_or_else(|_| "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning".to_string());
+
+    let state = AppState { bearer_token: Arc::new(token), model: Arc::new(model) };
+    let app = Router::new()
+        .route("/health", get(health))
+        .route("/v1/triage", post(triage))
+        .layer(RequestBodyLimitLayer::new(32 * 1024))
+        .layer(TraceLayer::new_for_http())
+        .with_state(state);
+
+    let port = env::var("PORT").unwrap_or_else(|_| "8080".into());
+    let address: SocketAddr = format!("0.0.0.0:{port}").parse().expect("PORT must be a valid TCP port");
+    let listener = tokio::net::TcpListener::bind(address).await.expect("failed to bind HTTP listener");
+    info!(%address, "Acme Support Rust Agent listening");
+    axum::serve(listener, app).await.expect("HTTP server failed");
+}
