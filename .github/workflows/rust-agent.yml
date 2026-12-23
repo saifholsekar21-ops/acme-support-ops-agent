@@ -1,0 +1,27 @@
+name: Rust agent checks
+
+on:
+  push:
+    branches: [main, "feat/**"]
+    paths:
+      - "services/rust-agent/**"
+      - ".github/workflows/rust-agent.yml"
+  pull_request:
+    paths:
+      - "services/rust-agent/**"
+      - ".github/workflows/rust-agent.yml"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/rust-agent
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all -- --check
+      - run: cargo test --locked
