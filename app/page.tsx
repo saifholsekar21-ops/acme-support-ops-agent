@@ -5,7 +5,7 @@ import type {Session,User} from "@supabase/supabase-js";
 import {getSupabase} from "@/lib/supabase";
 import {ticketInputSchema} from "@/lib/validation";
 import {withSpan} from "@/lib/telemetry";
-import AdminActivityDashboard from "@/app/admin-activity";
+import AdminActivityDashboard from "@/components/admin/ActivityDashboard";
 import type {Ticket,TicketComment,TicketEvent,TeamMember,SlaTicket,Team,Agent,UserAccount,Article,Feedback,Analytics,Profile} from "@/lib/domain/types";
 import {formatDateTime as fmt,formatLabel as pretty} from "@/lib/format";
 import {getActivitySessionId} from "@/lib/activity";
