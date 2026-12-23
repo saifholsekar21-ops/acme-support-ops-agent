@@ -51,3 +51,14 @@ After deployment, copy the service's HTTPS base URL. In Supabase Edge Function s
 The Supabase Edge Function now calls `POST /v1/triage` directly. If the service is unavailable, the ticket is saved and moved to human review. No secret belongs in browser code or GitHub.
 
 The new service is not production-ready until GitHub Actions passes, the container builds, and synthetic ticket tests pass against the deployed service.
+
+
+### Previewing the Rust ticket path
+
+The web app defaults to the existing `submit-ticket` function. For the `feat/rust-support-agent` Vercel Preview environment only, set:
+
+```text
+NEXT_PUBLIC_TICKET_SUBMISSION_FUNCTION=submit-ticket-rust-preview
+```
+
+Do not set this variable on Production until the Rust preview has passed authenticated end-to-end, permission, and rollback tests and the production migration is approved.
