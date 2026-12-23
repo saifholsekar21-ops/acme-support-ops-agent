@@ -1,5 +1,5 @@
-use rig::prelude::*;
-use rig::providers::openai::OpenAIConfig;
+use rig_agent::prelude::*;
+use rig_core::{completion::Prompt, providers::openai::OpenAIConfig};
 use serde::{Deserialize, Serialize};
 use std::{env, error::Error};
 
