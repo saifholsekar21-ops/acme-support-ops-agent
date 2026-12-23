@@ -197,3 +197,14 @@ begin
   if new.status in ('closed','resolved') then new.resolved_at := coalesce(new.resolved_at, now()); elsif reopened then new.resolved_at := null; new.resolution_due_at := now() + make_interval(mins => resolution_minutes); end if;
   return new;
 end; $$;
+
+
+-- Backfill SLA deadlines for tickets created before the SLA triggers were installed.
+update public.tickets
+set first_response_due_at = coalesce(first_response_due_at, created_at + case lower(coalesce(priority,'medium')) when 'critical' then interval '15 minutes' when 'high' then interval '1 hour' when 'low' then interval '8 hours' else interval '4 hours' end),
+    resolution_due_at = coalesce(resolution_due_at, created_at + case lower(coalesce(priority,'medium')) when 'critical' then interval '4 hours' when 'high' then interval '24 hours' when 'low' then interval '120 hours' else interval '72 hours' end),
+    resolved_at = case when status in ('closed','resolved') then coalesce(resolved_at, updated_at) else resolved_at end
+where first_response_due_at is null or resolution_due_at is null or (status in ('closed','resolved') and resolved_at is null);
+update public.tickets t set first_responded_at = first_staff_reply.first_reply_at
+from (select c.ticket_id, min(c.created_at) as first_reply_at from public.ticket_comments c join public.profiles p on p.id = c.author_id where c.is_internal = false and p.role in ('agent','admin') group by c.ticket_id) first_staff_reply
+where t.id = first_staff_reply.ticket_id and t.first_responded_at is null;
