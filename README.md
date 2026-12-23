@@ -1,69 +1,32 @@
-# Acme Support — AI Operations Agent
+# Acme Support — Customer Support Operations
 
-A forward-deployed engineering case study for an AI-assisted support-ticket triage workflow.
+Multi-user support portal built with Next.js, Supabase Auth/Postgres and n8n + NVIDIA AI-assisted ticket triage.
 
-**Status:** prototype / unpublished n8n workflow  
-**Orchestration:** n8n Cloud  
-**Model provider:** NVIDIA  
-**Case-study frontend:** Next.js on Vercel  
-**Data:** synthetic test tickets only
+## Features
+- Customer signup/login, ticket submission, private ticket history and activity.
+- Staff queue, AI classification, priority, sentiment, confidence, rationale and draft response.
+- Staff approval for manual sending or escalation.
+- Supabase Auth and Postgres RLS. New accounts default to customer; clients cannot choose roles.
+- Supabase Edge Function validates authenticated callers, creates tickets using the auth identity and calls n8n server-side.
 
-## What this demonstrates
+## Configuration
+Vercel environment:
+- NEXT_PUBLIC_SUPABASE_URL
+- NEXT_PUBLIC_SUPABASE_ANON_KEY
 
-- Translating a support-operations problem into workflow requirements.
-- Combining model-assisted classification with deterministic decision rules.
-- Protecting intake with webhook authentication.
-- Routing low-confidence and sensitive tickets to a human.
-- Keeping refunds, account changes, and customer replies outside autonomous execution.
-- Recording review outcomes and testing failure paths.
+Supabase Edge Function secrets:
+- N8N_WEBHOOK_URL
+- N8N_WEBHOOK_TOKEN (same value as the n8n Header Auth credential for x-acme-webhook-token)
 
-## Architecture
+Supabase service role key remains platform-managed and server-side only. Never add it to browser code or NEXT_PUBLIC_ variables.
 
-1. An authenticated n8n webhook receives a ticket.
-2. Input validation and duplicate detection run before model inference.
-3. The NVIDIA-backed AI Agent proposes a structured classification.
-4. Deterministic rules enforce escalation and confidence thresholds.
-5. A separately protected human-review form records approve-for-manual-send or escalation.
-6. Results and review status are written to an n8n Data Table.
+## Local
+`npm install` then `npm run dev`.
 
-The Vercel application is a read-only project case study. It does not proxy webhook requests or expose approval URLs, credentials, or model access.
-
-## Current validation evidence
-
-The UI records observed manual scenario tests, not a statistically valid benchmark. Several workflow branches have been exercised with synthetic payloads. The corrected approval, escalation, and timeout paths still require fresh end-to-end confirmation. A 200-ticket labelled holdout benchmark has not yet been run.
-
-## Safety boundaries
-
-- No automatic customer email sending.
-- No automatic refunds or account changes.
-- Critical or security-sensitive cases require escalation.
-- Low-confidence decisions require human review.
-- The approval form is protected separately from webhook intake.
-- The n8n workflow is intentionally unpublished.
-
-## Local development
-
-Requirements: Node.js 20.9+.
-
-```bash
-npm install
-npm run dev
-```
-
-Open http://localhost:3000.
-
-## Deployment
-
-Import this repository into Vercel as a Next.js project. No environment variables are required for the static case-study interface.
-
-## Known limitations
-
-- The ticket source and customer lookup are simulated; no production helpdesk is connected.
-- The current test set is small and synthetic.
-- Accuracy, time saved, cost per ticket, and business impact have not been measured.
-- The approval flow must pass a fresh end-to-end regression before any publication decision.
-- This repository does not contain a credential-bearing n8n export.
-
-## Project integrity
-
-This case study distinguishes configured controls, observed tests, pending tests, and unmeasured targets. Do not interpret the dashboard as evidence of production readiness.
+## Safety
+- Critical tickets must be escalated.
+- Refund requests require specialist handling.
+- Approval means approved for manual sending only; it does not send messages.
+- No automatic refunds, account changes or customer-impacting actions.
+- Customer text is untrusted input.
+- Keep n8n unpublished until live regression tests pass.
