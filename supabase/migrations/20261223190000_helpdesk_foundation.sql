@@ -130,3 +130,34 @@ drop trigger if exists ticket_comments_mark_first_response on public.ticket_comm
 create trigger ticket_comments_mark_first_response after insert on public.ticket_comments for each row execute function public.mark_first_response();
 create index if not exists tickets_first_response_due_idx on public.tickets(first_response_due_at) where first_responded_at is null;
 create index if not exists tickets_resolution_due_idx on public.tickets(resolution_due_at) where resolved_at is null;
+
+
+-- Keep all writes behind authenticated Edge Functions; the service role remains backend-only.
+revoke all on table public.teams, public.team_members, public.ticket_comments, public.knowledge_articles, public.ticket_feedback from anon;
+revoke insert, update, delete, truncate, references, trigger on table public.teams, public.team_members, public.ticket_comments, public.knowledge_articles, public.ticket_feedback from authenticated;
+grant select on table public.teams, public.team_members, public.ticket_comments, public.knowledge_articles, public.ticket_feedback to authenticated;
+
+create or replace function public.apply_ticket_sla()
+returns trigger language plpgsql set search_path = public as $$
+declare p text; first_minutes integer; resolution_minutes integer; priority_changed boolean;
+begin
+  if tg_op = 'INSERT' then priority_changed := true; else priority_changed := new.priority is distinct from old.priority; end if;
+  p := lower(coalesce(new.priority, 'medium'));
+  case p when 'critical' then first_minutes := 15; resolution_minutes := 240;
+    when 'high' then first_minutes := 60; resolution_minutes := 1440;
+    when 'low' then first_minutes := 480; resolution_minutes := 7200;
+    else first_minutes := 240; resolution_minutes := 4320; end case;
+  if priority_changed then
+    if new.first_responded_at is null then new.first_response_due_at := coalesce(new.created_at, now()) + make_interval(mins => first_minutes); end if;
+    if new.resolved_at is null then new.resolution_due_at := coalesce(new.created_at, now()) + make_interval(mins => resolution_minutes); end if;
+  end if;
+  if new.status in ('closed','resolved') then new.resolved_at := coalesce(new.resolved_at, now());
+  elsif tg_op = 'UPDATE' and old.status in ('closed','resolved') and new.status not in ('closed','resolved') then new.resolved_at := null; end if;
+  return new;
+end; $$;
+create or replace function public.mark_first_response()
+returns trigger language plpgsql set search_path = public as $$
+begin
+  if new.is_internal = false then update public.tickets set first_responded_at = coalesce(first_responded_at, new.created_at), updated_at = now() where id = new.ticket_id; end if;
+  return new;
+end; $$;
