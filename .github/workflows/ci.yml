@@ -51,6 +51,8 @@ jobs:
           done
           docker logs acme-queue-postgres
           exit 1
+      - name: Prepare disposable ticket schema and roles
+        run: docker exec -i acme-queue-postgres psql -v ON_ERROR_STOP=1 -U postgres -d postgres < supabase/tests/triage_queue.setup.sql
       - name: Apply queue migration
         run: docker exec -i acme-queue-postgres psql -v ON_ERROR_STOP=1 -U postgres -d postgres < supabase/migrations/20261224090000_durable_ticket_triage_queue.sql
       - name: Test enqueue, idempotency, claims, recovery and grants
