@@ -140,8 +140,9 @@ Deno.serve(async (request: Request) => {
     const ticketId = clean(body.ticket_id, 64);
     const status = clean(body.status, 32);
     if (!ticketId || !["new", "awaiting_review", "escalated", "open", "in_progress", "resolved", "closed"].includes(status)) return json({ error: "Choose a valid ticket status." }, 400);
-    const { data: current } = await admin.from("tickets").select("id,status").eq("id", ticketId).maybeSingle();
+    const { data: current } = await admin.from("tickets").select("id,status,priority").eq("id", ticketId).maybeSingle();
     if (!current) return json({ error: "Ticket not found." }, 404);
+    if (current.priority === "Critical" && ["resolved", "closed"].includes(status) && profile.role !== "admin") return json({ error: "Critical tickets require administrator oversight before closure." }, 409);
     const { data, error } = await admin.from("tickets").update({ status }).eq("id", ticketId).select("id,status,resolved_at,first_response_due_at,resolution_due_at").single();
     if (error) return json({ error: "Ticket status could not be updated." }, 500);
     await admin.from("ticket_events").insert({ ticket_id: ticketId, actor_id: user.id, event_type: "status_changed", details: { from: current.status, to: status } });
