@@ -4,6 +4,9 @@ concurrency:
   group: rust-agent-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: write
+
 on:
   push:
     branches: [main, "feat/**"]
@@ -28,6 +31,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
       - name: Generate reproducible dependency lockfiles
         working-directory: .
         if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
@@ -47,9 +53,6 @@ jobs:
             git commit -m "chore: add reproducible dependency lockfiles"
             git push origin "HEAD:${BRANCH_NAME}"
           fi
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: services/rust-agent -> target
