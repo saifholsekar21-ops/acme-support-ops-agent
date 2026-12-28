@@ -104,7 +104,7 @@ Deno.serve(async (request: Request) => {
     const exhausted = Number(job.attempts) >= Number(job.max_attempts);
     if (exhausted) {
       await db.from("ticket_triage_jobs").update({status:"failed",locked_at:null,last_error:failure || "triage_failed",updated_at:new Date().toISOString()}).eq("id",job.id);
-      await db.from("tickets").update({status:"awaiting_human_triage",review_status:"awaiting_human_triage"}).eq("id",job.ticket_id);
+      await db.from("tickets").update({status:"awaiting_human_triage",review_status:"awaiting_human_triage"}).eq("id",job.ticket_id).eq("status","triage_pending");
       await db.from("ticket_events").insert({ticket_id:job.ticket_id,event_type:"triage_failed",details:{reason:"retry_limit_reached"}});
       failed++;
     } else {
