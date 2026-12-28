@@ -47,13 +47,16 @@ Supabase
   |-- Auth
   |-- Postgres + Row Level Security
   |-- Edge Functions
-  |     |-- submit-ticket
+  |     |-- submit-ticket (ticket + idempotency key)
+  |     |-- process-ticket-triage (scheduled worker)
   |     |-- ticket-operations
-  |     `-- submit-ticket-rust-preview (preview integration)
+  |     `-- submit-ticket-rust-preview (preview proxy)
   |
-  `---- server-side authenticated request ----> Rust agent API
-                                                |
-                                                `--> Rig + NVIDIA NIM
+  |-- Postgres triage queue + atomic job claiming
+  |
+  `---- worker-only authenticated request ----> Rust agent API
+                                                 |
+                                                 `--> Rig + NVIDIA NIM
 ```
 
 - **Frontend:** Next.js App Router, React, TypeScript.
@@ -135,14 +138,14 @@ Open [http://localhost:3000](http://localhost:3000).
 
 Deploy the Edge Functions from `supabase/functions` to your Supabase project and apply the database migrations/schema that accompany the application.
 
-The application expects Supabase Auth, profile roles, ticket data, comments/events, teams and memberships, knowledge articles, feedback, activity tracking, and SLA fields to be configured in the database.
+The application expects Supabase Auth, profile roles, ticket data, comments/events, teams and memberships, knowledge articles, feedback, activity tracking, SLA fields, and the durable triage queue migration to be configured in the database.
 
 Configure the following server-side Edge Function secrets in the Supabase project when using Rust triage:
 
 | Secret | Purpose |
 |---|---|
 | `RUST_AGENT_URL` | HTTPS base URL of the deployed Rust agent |
-| `RUST_AGENT_TOKEN` | Bearer token shared with the Rust service |
+| `RUST_AGENT_TOKEN` | Bearer token shared with the Rust service; used only by the triage worker |\n| `TRIAGE_WORKER_SECRET` | Independent random secret (32+ characters) required to invoke the worker |
 | `UPSTASH_REDIS_REST_URL` | Optional Redis REST endpoint for ticket-submission rate limiting |
 | `UPSTASH_REDIS_REST_TOKEN` | Optional Redis REST token |
 
@@ -178,7 +181,7 @@ The service exposes:
 - `GET /health` — basic service health.
 - `POST /v1/triage` — authenticated ticket-triage endpoint.
 
-The Supabase Edge Function calls the Rust API from the server side. If the agent is missing, unavailable, or returns an invalid result, ticket submission should fall back to a human-review state rather than silently treating the AI result as successful.
+Ticket submission no longer waits for inference. A database trigger inserts a durable triage job in the same transaction as ticket creation. A scheduled invocation of `process-ticket-triage` claims jobs with `FOR UPDATE SKIP LOCKED`, calls the Rust API, validates the result, retries transient failures with backoff, and moves exhausted jobs to human review. The worker requires `x-triage-worker-secret`; use a separate random `TRIAGE_WORKER_SECRET`, never the Rust bearer token. Configure a trusted scheduler to invoke the worker periodically (for example, every minute) with that header. Do not expose the worker secret in browser code. The queue migration must be applied before enabling the worker.
 
 ### Render deployment
 
@@ -216,7 +219,7 @@ Keep production traffic on its existing route while validating preview deploymen
 
 ## Continuous integration
 
-The GitHub Actions workflow runs the web verification pipeline for pushes to `main` and pull requests targeting `main`:
+The GitHub Actions workflow runs the web verification pipeline for pushes to `main` and pull requests targeting `main`. The Rust workflow runs for Rust-service changes and includes formatting, Clippy, and tests:
 
 1. Install Node.js dependencies.
 2. Run ESLint.
