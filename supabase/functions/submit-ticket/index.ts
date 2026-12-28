@@ -3,6 +3,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { z } from "npm:zod@4.6.7";
 import { Ratelimit } from "npm:@upstash/ratelimit@1.1.2";
 import { Redis } from "npm:@upstash/redis@1.41.1";
+import { canCreateTicket, canDecideTicketReview } from "../../../lib/support-policy.ts";
 const ticketInputSchema=z.object({subject:z.string().trim().min(4).max(180),message:z.string().trim().min(10).max(10000)});
 const corsHeaders = {"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type","Access-Control-Allow-Methods":"POST, OPTIONS","Content-Type":"application/json"};
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:corsHeaders});
@@ -21,7 +22,7 @@ Deno.serve(async(request:Request)=>{
  if(!profile)return json({error:"Your account profile is not ready."},403);
  let body:Record<string,unknown>;try{body=await request.json()}catch{return json({error:"Invalid JSON body."},400)}
  if(body.action==="create_ticket"){
-  if(profile.role!=="customer")return json({error:"Only customer accounts can submit tickets."},403);
+  if(!canCreateTicket(profile.role))return json({error:"Only customer accounts can submit tickets."},403);
   const redisUrl=Deno.env.get("UPSTASH_REDIS_REST_URL"),redisToken=Deno.env.get("UPSTASH_REDIS_REST_TOKEN");
   if(redisUrl&&redisToken){
    try{
@@ -49,17 +50,15 @@ Deno.serve(async(request:Request)=>{
   return json({message:"Ticket submitted and queued for AI triage. A support agent will review the recommendation.",ticket},202);
  }
  if(body.action==="review_ticket"){
-  if(!["admin","agent"].includes(profile.role))return json({error:"Only support staff can review tickets."},403);
+  if(!canDecideTicketReview(profile.role, "awaiting_review", "Low", "escalate"))return json({error:"Only support staff can review tickets."},403);
   const ticketId=typeof body.ticket_id==="string"?body.ticket_id:"",decision=body.decision;
   if(!ticketId||!["approve","escalate"].includes(String(decision)))return json({error:"Ticket ID and valid decision required."},400);
   const {data:ticket}=await admin.from("tickets").select("id,priority,ai_action,assigned_to,status").eq("id",ticketId).maybeSingle();
   if(!ticket)return json({error:"Ticket not found."},404);
-  if(!["awaiting_review","awaiting_human_triage"].includes(ticket.status))return json({error:"This ticket is not ready for a triage review decision."},409);
-  if(ticket.priority==="Critical"&&decision==="approve")return json({error:"Critical tickets must be escalated."},409);
-  if(ticket.ai_action==="refund_manual_review"&&decision==="approve")return json({error:"Refund requests require specialist handling."},409);
+  if(!canDecideTicketReview(profile.role,ticket.status,ticket.priority,String(decision),ticket.ai_action))return json({error:"This ticket is not eligible for that review decision. Critical and refund-related tickets must be escalated."},409);
   const approved=decision==="approve";
-  const {data:updated,error:updateError}=await admin.from("tickets").update({status:approved?"draft_approved_for_manual_send":"escalated",review_status:approved?"approved_for_manual_send":"escalated",assigned_to:user.id}).eq("id",ticketId).select("*").single();
-  if(updateError)return json({error:"Review decision could not be saved."},500);
+  const {data:updated,error:updateError}=await admin.from("tickets").update({status:approved?"draft_approved_for_manual_send":"escalated",review_status:approved?"approved_for_manual_send":"escalated",assigned_to:user.id}).eq("id",ticketId).eq("status",ticket.status).select("*").maybeSingle();
+  if(updateError||!updated)return json({error:"Ticket changed while the review decision was being saved. Refresh and try again."},409);
   await admin.from("ticket_events").insert({ticket_id:ticketId,actor_id:user.id,event_type:approved?"draft_approved_for_manual_send":"ticket_escalated",details:{decision,automatic_customer_action:false}});
   return json({message:approved?"Draft approved for manual sending. No message was sent.":"Ticket escalated.",ticket:updated});
  }
