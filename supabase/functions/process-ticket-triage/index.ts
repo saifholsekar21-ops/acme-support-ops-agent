@@ -39,7 +39,7 @@ Deno.serve(async (request: Request) => {
   if (!url || !service || !agentUrl || !agentToken) return json({error:"Worker configuration is incomplete."},500);
 
   const db = createClient(url, service, {auth:{persistSession:false,autoRefreshToken:false}});
-  const {data:jobs,error:claimError} = await db.rpc("claim_ticket_triage_jobs",{p_limit:5});
+  const {data:jobs,error:claimError} = await db.rpc("claim_ticket_triage_jobs",{p_limit:2});
   if (claimError) return json({error:"Could not claim triage jobs."},500);
 
   let completed = 0, retried = 0, failed = 0;
