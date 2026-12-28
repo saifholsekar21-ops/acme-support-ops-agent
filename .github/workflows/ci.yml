@@ -33,3 +33,25 @@ jobs:
         env:
           NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder-not-a-secret
+  queue-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Start disposable PostgreSQL
+        run: docker run -d --name acme-queue-postgres -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=queue_test -p 5432:5432 postgres:16-alpine
+      - name: Wait for PostgreSQL
+        run: |
+          for attempt in $(seq 1 30); do
+            if docker exec acme-queue-postgres pg_isready -U postgres -d queue_test; then
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs acme-queue-postgres
+          exit 1
+      - name: Apply queue migration
+        run: docker exec -i acme-queue-postgres psql -v ON_ERROR_STOP=1 -U postgres -d queue_test < supabase/migrations/20261224090000_durable_ticket_triage_queue.sql
+      - name: Test enqueue, idempotency, claims, recovery and grants
+        run: docker exec -i acme-queue-postgres psql -v ON_ERROR_STOP=1 -U postgres -d queue_test < supabase/tests/triage_queue.integration.sql
