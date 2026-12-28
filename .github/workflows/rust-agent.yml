@@ -29,4 +29,6 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: services/rust-agent -> target
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --all-targets --all-features -- -D warnings
       - run: cargo test
