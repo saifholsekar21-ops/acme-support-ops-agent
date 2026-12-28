@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { triageAttemptsExhausted, triageRetryDelaySeconds } from "../../lib/triage-queue";
+import { triageAttemptsExhausted, triageRetryDelaySeconds } from "../../supabase/functions/_shared/triage-queue";
 
 describe("triage queue retry policy", () => {
   it("uses bounded exponential backoff", () => {
