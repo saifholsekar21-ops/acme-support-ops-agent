@@ -6,7 +6,7 @@ services:
     branch: feat/rust-support-agent
     dockerfilePath: ./services/rust-agent/Dockerfile
     dockerContext: ./services/rust-agent
-    healthCheckPath: /health
+    healthCheckPath: /ready
     envVars:
       - key: NVIDIA_API_KEY
         sync: false
