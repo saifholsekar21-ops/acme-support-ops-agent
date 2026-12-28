@@ -9,11 +9,6 @@ insert into auth.users(id,email,raw_user_meta_data) values
 
 update public.profiles set role='agent'
 where id='a2000000-0000-4000-8000-00000000000a';
-do $ begin
-  if (select role from public.profiles where id='80000000-0000-4000-8000-000000000008') <> 'customer' then
-    raise exception 'user-supplied metadata must not grant an elevated profile role';
-  end if;
-end; $;
 update public.profiles set role='admin'
 where id='b2000000-0000-4000-8000-00000000000b';
 
@@ -31,6 +26,10 @@ declare
   job public.ticket_triage_jobs%rowtype;
   first_response timestamptz;
 begin
+  if (select role from public.profiles where id=customer_a) <> 'customer' then
+    raise exception 'user-supplied metadata must not grant an elevated profile role';
+  end if;
+
   insert into public.teams(name,slug)
   values ('Workflow Team','workflow-team')
   returning id into v_team_id;
