@@ -154,7 +154,7 @@ Supabase's platform-managed service-role key is used only by server-side Edge Fu
 ### Roles and access
 
 - New sign-ups are intended to receive the customer role; users cannot select their own privileged role during registration.
-- Agents and admins use staff-only workspace operations.
+- Agents and admins use staff-only workspace operations. In this release, agent access is organization-wide: team membership groups assignments but is not a data-isolation boundary. Do not treat teams as tenant boundaries; team-scoped agent visibility requires a separate authorization change and cross-team tests.
 - Admin-only actions, including role management, are checked server-side.
 - Customer ticket and related-record access is constrained by RLS and authenticated identity.
 
@@ -181,7 +181,7 @@ The service exposes:
 - `GET /health` — basic service health.
 - `POST /v1/triage` — authenticated ticket-triage endpoint.
 
-Ticket submission no longer waits for inference. A database trigger inserts a durable triage job in the same transaction as ticket creation. A scheduled invocation of `process-ticket-triage` claims jobs with `FOR UPDATE SKIP LOCKED`, calls the Rust API, validates the result, retries transient failures with backoff, and moves exhausted jobs to human review. The worker requires `x-triage-worker-secret`; use a separate random `TRIAGE_WORKER_SECRET`, never the Rust bearer token. Configure a trusted scheduler to invoke the worker periodically (for example, every minute) with that header. Do not expose the worker secret in browser code. The queue migration must be applied before enabling the worker.
+Ticket submission no longer waits for inference. A database trigger inserts a durable triage job in the same transaction as ticket creation. A scheduled invocation of `process-ticket-triage` claims jobs with `FOR UPDATE SKIP LOCKED`, calls the Rust API, validates the result, retries transient failures with backoff, and moves exhausted jobs to human review. The worker requires `x-triage-worker-secret`; use a separate random `TRIAGE_WORKER_SECRET`, never the Rust bearer token. Configure a trusted scheduler to invoke the worker periodically (for example, every minute). Send `Authorization: Bearer <SUPABASE_ANON_KEY>` and `apikey: <SUPABASE_ANON_KEY>` for the Supabase Edge Function gateway, plus `x-triage-worker-secret: <TRIAGE_WORKER_SECRET>` for the worker-level check. Do not use the service-role key as a scheduler credential and never expose the worker secret in browser code. The queue migration must be applied before enabling the worker.
 
 ### Render deployment
 
