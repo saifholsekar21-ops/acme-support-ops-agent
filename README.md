@@ -81,8 +81,9 @@ The Rust service is separate from the web application and does not use n8n.
 │   └── rust-agent/              # Standalone Rust triage API
 ├── supabase/
 │   └── functions/
-│       ├── submit-ticket/       # Ticket creation and review operations
-│       ├── submit-ticket-rust-preview/
+│       ├── submit-ticket/       # Idempotent ticket creation
+│       ├── process-ticket-triage/ # Scheduled queue worker with retries
+│       ├── submit-ticket-rust-preview/ # Preview-only submission proxy
 │       └── ticket-operations/   # Staff, ticket, team, KB, feedback and SLA actions
 ├── .github/workflows/           # CI workflow
 ├── render.yaml                  # Rust service deployment blueprint
