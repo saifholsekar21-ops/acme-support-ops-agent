@@ -116,7 +116,7 @@ Deno.serve(async (request: Request) => {
     if (!ticketId || !comment) return json({ error: "Ticket and comment are required." }, 400);
     if (internal && !canAddInternalNote(profile.role)) return json({ error: "Only staff can add internal notes." }, 403);
     const { data: ticket } = await admin.from("tickets").select("id,created_by").eq("id", ticketId).maybeSingle();
-    if (!ticket || (!staff && ticket.created_by !== user.id)) return json({ error: "Ticket not found." }, 404);
+    if (!ticket || !canAccessTicket(profile.role, user.id, ticket.created_by)) return json({ error: "Ticket not found." }, 404);
     const { data, error } = await admin.from("ticket_comments")
       .insert({ ticket_id: ticketId, author_id: user.id, body: comment, is_internal: internal })
       .select("id,ticket_id,author_id,body,is_internal,created_at").single();
