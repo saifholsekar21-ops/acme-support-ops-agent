@@ -48,59 +48,6 @@ Deno.serve(async(request:Request)=>{
   // A database trigger enqueues the triage job in the same transaction as ticket creation.
   return json({message:"Ticket submitted and queued for AI triage. A support agent will review the recommendation.",ticket},202);
  }
-  const {data:ticket,error:insertError}=await admin.from("tickets").insert({subject,message,customer_email:user.email??null,created_by:user.id,status:"triage_pending",review_status:"pending"}).select("*").single();
-  if(insertError||!ticket)return json({error:"Ticket could not be created."},500);
-  await admin.from("ticket_events").insert({ticket_id:ticket.id,actor_id:user.id,event_type:"ticket_created",details:{source:"customer_portal"}});
-  const agentUrl=Deno.env.get("RUST_AGENT_URL"),agentToken=Deno.env.get("RUST_AGENT_TOKEN");
-  if(!agentUrl||!agentToken){
-   await admin.from("tickets").update({status:"awaiting_human_triage",review_status:"awaiting_human_triage"}).eq("id",ticket.id);
-   await admin.from("ticket_events").insert({ticket_id:ticket.id,event_type:"triage_not_configured",details:{message:"Ticket saved; Rust agent service is not configured."}});
-   return json({message:"Ticket saved. It is waiting for support; the Rust AI agent is not configured yet.",ticket},202);
-  }
-  try{
-   const response=await fetch(new URL("/v1/triage",agentUrl).toString(),{
-    method:"POST",
-    headers:{"Content-Type":"application/json","Authorization":"Bearer "+agentToken},
-    body:JSON.stringify({subject,message}),
-    signal:AbortSignal.timeout(120000)
-   });
-   const rawResult=await response.json().catch(()=>null);
-   if(!response.ok||!rawResult){
-    await admin.from("tickets").update({status:"awaiting_human_triage",review_status:"awaiting_human_triage"}).eq("id",ticket.id);
-    await admin.from("ticket_events").insert({ticket_id:ticket.id,event_type:"triage_failed",details:{http_status:response.status}});
-    return json({message:"Ticket saved, but Rust AI triage did not complete. Manual review is required.",ticket},202);
-   }
-   const parsedResult=triageResultSchema.safeParse(rawResult);
-   if(!parsedResult.success){
-    await admin.from("tickets").update({status:"awaiting_human_triage",review_status:"awaiting_human_triage"}).eq("id",ticket.id);
-    await admin.from("ticket_events").insert({ticket_id:ticket.id,event_type:"triage_failed",details:{reason:"invalid_agent_response"}});
-    return json({message:"Ticket saved, but the agent returned an invalid result. Manual review is required.",ticket},202);
-   }
-   const result=parsedResult.data;
-   const securityFlag=result.security_flag||result.category==="Security Issue";
-   const needsHumanReview=result.requires_human_review||securityFlag||result.priority==="Critical";
-   const update={
-    category:securityFlag?"Security Issue":result.category,
-    priority:result.priority,
-    sentiment:result.sentiment,
-    department:securityFlag?"Security Team":result.department,
-    confidence:result.confidence,
-    ai_reason:result.reason,
-    draft_response:result.draft_response,
-    ai_action:securityFlag||result.priority==="Critical"?"escalate_to_human":result.recommended_action,
-    status:needsHumanReview?"awaiting_human_triage":"awaiting_review",
-    review_status:needsHumanReview?"awaiting_human_triage":"pending"
-   };
-   const {data:updated,error:updateError}=await admin.from("tickets").update(update).eq("id",ticket.id).select("*").single();
-   if(updateError)throw updateError;
-   await admin.from("ticket_events").insert({ticket_id:ticket.id,event_type:"ai_triage_completed",details:{category:update.category,priority:update.priority,confidence:update.confidence,action:update.ai_action,requires_human_review:needsHumanReview,security_flag:securityFlag}});
-   return json({message:"Ticket submitted and Rust AI triage completed. A support agent will review the recommendation.",ticket:updated},201);
-  }catch{
-   await admin.from("tickets").update({status:"awaiting_human_triage",review_status:"awaiting_human_triage"}).eq("id",ticket.id);
-   await admin.from("ticket_events").insert({ticket_id:ticket.id,event_type:"triage_failed",details:{message:"Rust agent request failed; manual triage required."}});
-   return json({message:"Ticket saved, but the Rust agent is unavailable. Manual review is required.",ticket},202);
-  }
- }
  if(body.action==="review_ticket"){
   if(!["admin","agent"].includes(profile.role))return json({error:"Only support staff can review tickets."},403);
   const ticketId=typeof body.ticket_id==="string"?body.ticket_id:"",decision=body.decision;
