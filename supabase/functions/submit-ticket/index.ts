@@ -3,7 +3,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { z } from "npm:zod@4.6.7";
 import { Ratelimit } from "npm:@upstash/ratelimit@1.1.2";
 import { Redis } from "npm:@upstash/redis@1.41.1";
-import { canCreateTicket, canReviewTicket, canDecideTicketReview } from "../../../lib/support-policy.ts";
+import { canCreateTicket, canReviewTicket, canDecideTicketReview } from "../_shared/support-policy.ts";
 const ticketInputSchema=z.object({subject:z.string().trim().min(4).max(180),message:z.string().trim().min(10).max(10000)});
 const corsHeaders = {"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type","Access-Control-Allow-Methods":"POST, OPTIONS","Content-Type":"application/json"};
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:corsHeaders});
