@@ -4,21 +4,6 @@ import { z } from "npm:zod@4.6.7";
 import { Ratelimit } from "npm:@upstash/ratelimit@1.1.2";
 import { Redis } from "npm:@upstash/redis@1.41.1";
 const ticketInputSchema=z.object({subject:z.string().trim().min(4).max(180),message:z.string().trim().min(10).max(10000)});
-const triageResultSchema=z.object({
- category:z.enum(["Technical Support","Account & Login","Billing & Payments","Subscription","Bug Report","Feature Request","General Inquiry","Security Issue","Other"]),
- priority:z.enum(["Critical","High","Medium","Low"]),
- sentiment:z.enum(["Positive","Neutral","Negative","Frustrated","Angry"]),
- department:z.enum(["Technical Support","Billing Team","Account Support","Security Team","Product Team","General Support"]),
- confidence:z.number().min(0).max(1),
- reason:z.string().trim().min(1).max(1000),
- summary:z.string().trim().min(1).max(500),
- draft_response:z.string().trim().min(1).max(4000),
- recommended_action:z.enum(["draft_for_agent_review","escalate_to_human","request_more_information"]),
- requires_human_review:z.boolean(),
- security_flag:z.boolean(),
- security_reason:z.string().max(500).nullable(),
- tags:z.array(z.string().trim().min(1).max(40)).max(10)
-});
 const corsHeaders = {"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type","Access-Control-Allow-Methods":"POST, OPTIONS","Content-Type":"application/json"};
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:corsHeaders});
 Deno.serve(async(request:Request)=>{
@@ -48,6 +33,26 @@ Deno.serve(async(request:Request)=>{
   const parsed=ticketInputSchema.safeParse({subject:body.subject,message:body.message});
   if(!parsed.success)return json({error:"Enter a subject (4–180 characters) and message (10–10,000 characters)."},400);
   const {subject,message}=parsed.data;
+  const idempotencyKey=typeof body.idempotency_key==="string"?body.idempotency_key:"";
+  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(idempotencyKey))return json({error:"A valid idempotency key is required. Retry the same submission with the same key."},400);
+  const {data:existing,error:lookupError}=await admin.from("tickets").select("*").eq("created_by",user.id).eq("idempotency_key",idempotencyKey).maybeSingle();
+  if(lookupError)return json({error:"Ticket submission could not be checked safely. Please retry."},500);
+  if(existing)return json({message:"This ticket was already submitted. It is queued for support.",ticket:existing},202);
+  const {data:ticket,error:insertError}=await admin.from("tickets").insert({subject,message,customer_email:user.email??null,created_by:user.id,idempotency_key:idempotencyKey,status:"triage_pending",review_status:"pending"}).select("*").single();
+  if(insertError||!ticket){
+   const {data:duplicate}=await admin.from("tickets").select("*").eq("created_by",user.id).eq("idempotency_key",idempotencyKey).maybeSingle();
+   if(duplicate)return json({message:"This ticket was already submitted. It is queued for support.",ticket:duplicate},202);
+   return json({error:"Ticket could not be created."},500);
+  }
+  await admin.from("ticket_events").insert({ticket_id:ticket.id,actor_id:user.id,event_type:"ticket_created",details:{source:"customer_portal"}});
+  const {error:jobError}=await admin.from("ticket_triage_jobs").insert({ticket_id:ticket.id,status:"queued"});
+  if(jobError){
+   await admin.from("tickets").update({status:"awaiting_human_triage",review_status:"awaiting_human_triage"}).eq("id",ticket.id);
+   await admin.from("ticket_events").insert({ticket_id:ticket.id,event_type:"triage_queue_failed",details:{reason:"queue_insert_failed"}});
+   return json({message:"Ticket saved. Automated triage could not be queued, so it has been sent for human review.",ticket},202);
+  }
+  return json({message:"Ticket submitted and queued for AI triage. A support agent will review the recommendation.",ticket},202);
+ }
   const {data:ticket,error:insertError}=await admin.from("tickets").insert({subject,message,customer_email:user.email??null,created_by:user.id,status:"triage_pending",review_status:"pending"}).select("*").single();
   if(insertError||!ticket)return json({error:"Ticket could not be created."},500);
   await admin.from("ticket_events").insert({ticket_id:ticket.id,actor_id:user.id,event_type:"ticket_created",details:{source:"customer_portal"}});
@@ -105,7 +110,7 @@ Deno.serve(async(request:Request)=>{
   if(!["admin","agent"].includes(profile.role))return json({error:"Only support staff can review tickets."},403);
   const ticketId=typeof body.ticket_id==="string"?body.ticket_id:"",decision=body.decision;
   if(!ticketId||!["approve","escalate"].includes(String(decision)))return json({error:"Ticket ID and valid decision required."},400);
-  const {data:ticket}=await admin.from("tickets").select("*").eq("id",ticketId).maybeSingle();
+  const {data:ticket}=await admin.from("tickets").select("id,priority,ai_action,assigned_to").eq("id",ticketId).maybeSingle();
   if(!ticket)return json({error:"Ticket not found."},404);
   if(ticket.priority==="Critical"&&decision==="approve")return json({error:"Critical tickets must be escalated."},409);
   if(ticket.ai_action==="refund_manual_review"&&decision==="approve")return json({error:"Refund requests require specialist handling."},409);
