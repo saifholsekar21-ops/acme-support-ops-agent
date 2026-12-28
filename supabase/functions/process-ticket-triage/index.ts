@@ -75,7 +75,7 @@ Deno.serve(async (request: Request) => {
 
     if (result) {
       const security = result.security_flag || result.category === "Security Issue";
-      const human = result.requires_human_review || security || result.priority === "Critical";
+      const human = result.requires_human_review || result.confidence < 0.75 || security || result.priority === "Critical";
       const {data:updatedTicket,error:updateError} = await db.from("tickets").update({
         category: security ? "Security Issue" : result.category,
         priority: result.priority,
