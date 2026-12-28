@@ -1,7 +1,7 @@
 name: Rust agent checks
 
 concurrency:
-  group: rust-agent-${{ github.ref }}
+  group: rust-agent-${{ github.head_ref || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -36,13 +36,17 @@ jobs:
           components: rustfmt, clippy
       - name: Generate reproducible dependency lockfiles
         working-directory: .
-        if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+        if: (github.event_name == 'push' && github.ref_name == 'feat/rust-support-agent') || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/rust-support-agent' && github.event.pull_request.head.repo.full_name == github.repository)
+        env:
+          BRANCH_NAME: ${{ github.head_ref || github.ref_name }}
         run: |
+          git fetch origin "$BRANCH_NAME"
+          git reset --hard "origin/$BRANCH_NAME"
           npm install --package-lock-only --ignore-scripts --no-audit --no-fund
           cargo generate-lockfile --manifest-path services/rust-agent/Cargo.toml
       - name: Commit generated lockfiles
         working-directory: .
-        if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+        if: (github.event_name == 'push' && github.ref_name == 'feat/rust-support-agent') || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/rust-support-agent' && github.event.pull_request.head.repo.full_name == github.repository)
         env:
           BRANCH_NAME: ${{ github.head_ref || github.ref_name }}
         run: |
