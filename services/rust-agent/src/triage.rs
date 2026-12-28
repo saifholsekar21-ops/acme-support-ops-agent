@@ -47,16 +47,30 @@ pub struct TriageResult {
 impl TriageResult {
     fn enforce_safety(&mut self) -> Result<(), &'static str> {
         const CATEGORIES: &[&str] = &[
-            "Technical Support", "Account & Login", "Billing & Payments", "Subscription",
-            "Bug Report", "Feature Request", "General Inquiry", "Security Issue", "Other",
+            "Technical Support",
+            "Account & Login",
+            "Billing & Payments",
+            "Subscription",
+            "Bug Report",
+            "Feature Request",
+            "General Inquiry",
+            "Security Issue",
+            "Other",
         ];
         const PRIORITIES: &[&str] = &["Critical", "High", "Medium", "Low"];
         const SENTIMENTS: &[&str] = &["Positive", "Neutral", "Negative", "Frustrated", "Angry"];
         const DEPARTMENTS: &[&str] = &[
-            "Technical Support", "Billing Team", "Account Support", "Security Team", "Product Team", "General Support",
+            "Technical Support",
+            "Billing Team",
+            "Account Support",
+            "Security Team",
+            "Product Team",
+            "General Support",
         ];
         const ACTIONS: &[&str] = &[
-            "draft_for_agent_review", "escalate_to_human", "request_more_information",
+            "draft_for_agent_review",
+            "escalate_to_human",
+            "request_more_information",
         ];
 
         if !CATEGORIES.contains(&self.category.as_str())
@@ -69,12 +83,21 @@ impl TriageResult {
             return Err("Model returned values outside the supported triage schema");
         }
 
-        if self.reason.trim().is_empty() || self.reason.chars().count() > 1_000
-            || self.summary.trim().is_empty() || self.summary.chars().count() > 500
-            || self.draft_response.trim().is_empty() || self.draft_response.chars().count() > 4_000
+        if self.reason.trim().is_empty()
+            || self.reason.chars().count() > 1_000
+            || self.summary.trim().is_empty()
+            || self.summary.chars().count() > 500
+            || self.draft_response.trim().is_empty()
+            || self.draft_response.chars().count() > 4_000
             || self.tags.len() > 10
-            || self.tags.iter().any(|tag| tag.trim().is_empty() || tag.chars().count() > 40)
-            || self.security_reason.as_ref().is_some_and(|reason| reason.chars().count() > 500)
+            || self
+                .tags
+                .iter()
+                .any(|tag| tag.trim().is_empty() || tag.chars().count() > 40)
+            || self
+                .security_reason
+                .as_ref()
+                .is_some_and(|reason| reason.chars().count() > 500)
         {
             return Err("Model returned empty or oversized triage content");
         }
@@ -83,8 +106,15 @@ impl TriageResult {
             self.security_flag = true;
             self.category = "Security Issue".into();
             self.department = "Security Team".into();
-            if self.security_reason.as_deref().unwrap_or("").trim().is_empty() {
-                self.security_reason = Some("Ticket classified as a potential security issue.".into());
+            if self
+                .security_reason
+                .as_deref()
+                .unwrap_or("")
+                .trim()
+                .is_empty()
+            {
+                self.security_reason =
+                    Some("Ticket classified as a potential security issue.".into());
             }
         }
         if self.security_flag || self.priority == "Critical" {
@@ -109,8 +139,12 @@ fn parse_json(raw: &str) -> Result<TriageResult, Box<dyn Error + Send + Sync>> {
         .unwrap_or(trimmed)
         .trim_end_matches("```")
         .trim();
-    let start = without_fence.find('{').ok_or("No JSON object in model response")?;
-    let end = without_fence.rfind('}').ok_or("Incomplete JSON object in model response")?;
+    let start = without_fence
+        .find('{')
+        .ok_or("No JSON object in model response")?;
+    let end = without_fence
+        .rfind('}')
+        .ok_or("Incomplete JSON object in model response")?;
     let mut result: TriageResult = serde_json::from_str(&without_fence[start..=end])?;
     result.enforce_safety().map_err(std::io::Error::other)?;
     Ok(result)
