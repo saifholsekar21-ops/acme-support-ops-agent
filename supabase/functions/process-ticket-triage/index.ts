@@ -44,9 +44,14 @@ Deno.serve(async (request: Request) => {
 
   let completed = 0, retried = 0, failed = 0;
   for (const job of jobs ?? []) {
-    const {data:ticket,error:ticketError} = await db.from("tickets").select("id,subject,message").eq("id",job.ticket_id).maybeSingle();
+    const {data:ticket,error:ticketError} = await db.from("tickets").select("id,subject,message,status").eq("id",job.ticket_id).maybeSingle();
     let failure = ticketError ? "ticket_lookup_failed" : "";
     if (!failure && !ticket) failure = "ticket_not_found";
+    if (!failure && ticket && ticket.status !== "triage_pending") {
+      await db.from("ticket_triage_jobs").update({status:"completed",locked_at:null,last_error:"ticket_status_changed_before_triage",updated_at:new Date().toISOString()}).eq("id",job.id);
+      completed++;
+      continue;
+    }
     let result: z.infer<typeof schema> | null = null;
     if (!failure) {
       try {
