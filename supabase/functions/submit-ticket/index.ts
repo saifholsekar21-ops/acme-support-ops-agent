@@ -52,8 +52,9 @@ Deno.serve(async(request:Request)=>{
   if(!["admin","agent"].includes(profile.role))return json({error:"Only support staff can review tickets."},403);
   const ticketId=typeof body.ticket_id==="string"?body.ticket_id:"",decision=body.decision;
   if(!ticketId||!["approve","escalate"].includes(String(decision)))return json({error:"Ticket ID and valid decision required."},400);
-  const {data:ticket}=await admin.from("tickets").select("id,priority,ai_action,assigned_to").eq("id",ticketId).maybeSingle();
+  const {data:ticket}=await admin.from("tickets").select("id,priority,ai_action,assigned_to,status").eq("id",ticketId).maybeSingle();
   if(!ticket)return json({error:"Ticket not found."},404);
+  if(!["awaiting_review","awaiting_human_triage"].includes(ticket.status))return json({error:"This ticket is not ready for a triage review decision."},409);
   if(ticket.priority==="Critical"&&decision==="approve")return json({error:"Critical tickets must be escalated."},409);
   if(ticket.ai_action==="refund_manual_review"&&decision==="approve")return json({error:"Refund requests require specialist handling."},409);
   const approved=decision==="approve";
