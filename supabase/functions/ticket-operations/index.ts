@@ -4,7 +4,7 @@ import {
   canAccessTicket, canAddInternalNote, canAssignTicket, canChangeTicketStatus,
   canManageKnowledge, canManageTeams, canManageUsers, canPublishKnowledge,
   canSubmitFeedback, isAdminRole, isStaffRole
-} from "../../../lib/support-policy.ts";
+} from "../_shared/support-policy.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
