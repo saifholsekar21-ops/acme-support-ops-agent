@@ -137,9 +137,9 @@ Open [http://localhost:3000](http://localhost:3000).
 
 ## Supabase configuration
 
-Deploy the Edge Functions from `supabase/functions` to your Supabase project and apply the database migrations/schema that accompany the application.
+Apply every SQL migration in `supabase/migrations` in filename order before deploying the Edge Functions. The first migration (`20261222180000_core_schema.sql`) creates the application-owned profiles, tickets, and ticket-events tables and the auth-user profile bootstrap trigger; the later migrations add helpdesk features, activity tracking, SLA fields, and the durable triage queue. Supabase Auth owns `auth.users`; do not create or modify that platform table in production.
 
-The application expects Supabase Auth, profile roles, ticket data, comments/events, teams and memberships, knowledge articles, feedback, activity tracking, SLA fields, and the durable triage queue migration to be configured in the database.
+The repository CI applies the complete migration sequence to a disposable PostgreSQL database and checks profile bootstrap, customer-to-customer isolation, staff visibility, private-note visibility, and read-only browser grants. These tests are not a substitute for running the same checks against a Supabase preview project.
 
 Configure the following server-side Edge Function secrets in the Supabase project when using Rust triage:
 
