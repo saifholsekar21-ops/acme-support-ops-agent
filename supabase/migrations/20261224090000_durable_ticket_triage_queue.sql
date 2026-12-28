@@ -53,3 +53,26 @@ end;
 $$;
 revoke all on function public.claim_ticket_triage_jobs(integer) from public, anon, authenticated;
 grant execute on function public.claim_ticket_triage_jobs(integer) to service_role;
+
+-- Enqueue in the same transaction as ticket creation so an Edge Function interruption
+-- cannot leave a newly accepted ticket without a durable triage job.
+create or replace function public.enqueue_ticket_triage_job()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if new.status = 'triage_pending' and new.idempotency_key is not null then
+    insert into public.ticket_triage_jobs(ticket_id)
+    values (new.id)
+    on conflict (ticket_id) do nothing;
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists tickets_enqueue_triage_job on public.tickets;
+create trigger tickets_enqueue_triage_job
+after insert on public.tickets
+for each row execute function public.enqueue_ticket_triage_job();
+revoke all on function public.enqueue_ticket_triage_job() from public, anon, authenticated;
