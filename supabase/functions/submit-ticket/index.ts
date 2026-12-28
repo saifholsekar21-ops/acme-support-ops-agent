@@ -3,7 +3,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { z } from "npm:zod@4.6.7";
 import { Ratelimit } from "npm:@upstash/ratelimit@1.1.2";
 import { Redis } from "npm:@upstash/redis@1.41.1";
-import { canCreateTicket, canDecideTicketReview } from "../../../lib/support-policy.ts";
+import { canCreateTicket, canReviewTicket, canDecideTicketReview } from "../../../lib/support-policy.ts";
 const ticketInputSchema=z.object({subject:z.string().trim().min(4).max(180),message:z.string().trim().min(10).max(10000)});
 const corsHeaders = {"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type","Access-Control-Allow-Methods":"POST, OPTIONS","Content-Type":"application/json"};
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:corsHeaders});
@@ -50,7 +50,7 @@ Deno.serve(async(request:Request)=>{
   return json({message:"Ticket submitted and queued for AI triage. A support agent will review the recommendation.",ticket},202);
  }
  if(body.action==="review_ticket"){
-  if(!canDecideTicketReview(profile.role, "awaiting_review", "Low", "escalate"))return json({error:"Only support staff can review tickets."},403);
+  if(!canReviewTicket(profile.role))return json({error:"Only support staff can review tickets."},403);
   const ticketId=typeof body.ticket_id==="string"?body.ticket_id:"",decision=body.decision;
   if(!ticketId||!["approve","escalate"].includes(String(decision)))return json({error:"Ticket ID and valid decision required."},400);
   const {data:ticket}=await admin.from("tickets").select("id,priority,ai_action,assigned_to,status").eq("id",ticketId).maybeSingle();
