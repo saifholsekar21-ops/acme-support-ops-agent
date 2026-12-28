@@ -136,6 +136,32 @@ mod api_tests {
         app().oneshot(request.body(Body::from(body.to_owned())).unwrap()).await.unwrap().status()
     }
 
+    fn app_unconfigured() -> Router {
+        build_app(AppState {
+            bearer_token: Arc::new(TOKEN.to_string()),
+            model: Arc::new("test-model".to_string()),
+            nvidia_configured: false,
+        })
+    }
+
+    #[tokio::test]
+    async fn readiness_fails_when_provider_credentials_are_missing() {
+        let response = app_unconfigured()
+            .oneshot(Request::builder().uri("/ready").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    #[tokio::test]
+    async fn readiness_succeeds_when_provider_is_configured() {
+        let response = app()
+            .oneshot(Request::builder().uri("/ready").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+
     #[tokio::test]
     async fn health_endpoint_is_public_and_healthy() {
         let response = app().oneshot(Request::builder().uri("/health").body(Body::empty()).unwrap()).await.unwrap();
