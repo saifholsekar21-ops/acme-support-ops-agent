@@ -45,12 +45,7 @@ Deno.serve(async(request:Request)=>{
    return json({error:"Ticket could not be created."},500);
   }
   await admin.from("ticket_events").insert({ticket_id:ticket.id,actor_id:user.id,event_type:"ticket_created",details:{source:"customer_portal"}});
-  const {error:jobError}=await admin.from("ticket_triage_jobs").insert({ticket_id:ticket.id,status:"queued"});
-  if(jobError){
-   await admin.from("tickets").update({status:"awaiting_human_triage",review_status:"awaiting_human_triage"}).eq("id",ticket.id);
-   await admin.from("ticket_events").insert({ticket_id:ticket.id,event_type:"triage_queue_failed",details:{reason:"queue_insert_failed"}});
-   return json({message:"Ticket saved. Automated triage could not be queued, so it has been sent for human review.",ticket},202);
-  }
+  // A database trigger enqueues the triage job in the same transaction as ticket creation.
   return json({message:"Ticket submitted and queued for AI triage. A support agent will review the recommendation.",ticket},202);
  }
   const {data:ticket,error:insertError}=await admin.from("tickets").insert({subject,message,customer_email:user.email??null,created_by:user.id,status:"triage_pending",review_status:"pending"}).select("*").single();
