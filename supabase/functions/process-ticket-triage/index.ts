@@ -1,6 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { z } from "npm:zod@4.6.7";
+import { triageAttemptsExhausted, triageRetryDelaySeconds } from "../../../lib/triage-queue.ts";
 
 const schema = z.object({
   category: z.enum(["Technical Support","Account & Login","Billing & Payments","Subscription","Bug Report","Feature Request","General Inquiry","Security Issue","Other"]),
@@ -101,14 +102,14 @@ Deno.serve(async (request: Request) => {
       failure = "ticket_update_failed";
     }
 
-    const exhausted = Number(job.attempts) >= Number(job.max_attempts);
+    const exhausted = triageAttemptsExhausted(Number(job.attempts), Number(job.max_attempts));
     if (exhausted) {
       await db.from("ticket_triage_jobs").update({status:"failed",locked_at:null,last_error:failure || "triage_failed",updated_at:new Date().toISOString()}).eq("id",job.id);
       await db.from("tickets").update({status:"awaiting_human_triage",review_status:"awaiting_human_triage"}).eq("id",job.ticket_id).eq("status","triage_pending");
       await db.from("ticket_events").insert({ticket_id:job.ticket_id,event_type:"triage_failed",details:{reason:"retry_limit_reached"}});
       failed++;
     } else {
-      const delaySeconds = Math.min(3600, 30 * (2 ** Math.max(0, Number(job.attempts)-1)));
+      const delaySeconds = triageRetryDelaySeconds(Number(job.attempts));
       await db.from("ticket_triage_jobs").update({status:"queued",locked_at:null,last_error:failure || "triage_failed",next_attempt_at:new Date(Date.now()+delaySeconds*1000).toISOString(),updated_at:new Date().toISOString()}).eq("id",job.id);
       retried++;
     }
