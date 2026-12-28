@@ -29,17 +29,6 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: services/rust-agent -> target
-      - name: Format Rust source and export formatted files for review
-        run: |
-          cargo fmt --all
-          echo "FORMATTED_MAIN_RS_BEGIN"
-          base64 -w0 src/main.rs
-          echo
-          echo "FORMATTED_MAIN_RS_END"
-          echo "FORMATTED_TRIAGE_RS_BEGIN"
-          base64 -w0 src/triage.rs
-          echo
-          echo "FORMATTED_TRIAGE_RS_END"
       - run: cargo fmt --all -- --check
       - run: cargo clippy --all-targets --all-features -- -D warnings
       - run: cargo test
