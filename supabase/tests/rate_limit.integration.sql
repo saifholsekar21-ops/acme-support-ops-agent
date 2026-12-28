@@ -5,6 +5,9 @@ declare
   test_user uuid := gen_random_uuid();
   request_number integer;
 begin
+  insert into auth.users(id, email, raw_user_meta_data)
+  values (test_user, 'rate-limit-test-' || test_user::text || '@example.test', '{}'::jsonb);
+
   for request_number in 1..10 loop
     if not public.consume_ticket_submission_rate_limit(test_user, 10, 60) then
       raise exception 'request % should be allowed within the configured window', request_number;
