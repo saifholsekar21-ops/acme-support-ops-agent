@@ -177,7 +177,7 @@ begin
   if (select count(*) from public.ticket_feedback) <> 2 then
     raise exception 'staff cannot view feedback across the support queue';
   end if;
-  if (select count(*) from public.user_activity_sessions) <> 1 then
+  if (select count(*) from public.user_activity_sessions) <> 0 then
     raise exception 'non-admin staff must not read other users activity sessions';
   end if;
   if (select count(*) from public.user_activity_events) <> 0 then
