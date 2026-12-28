@@ -1,7 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { z } from "npm:zod@4.6.7";
-import { triageAttemptsExhausted, triageRetryDelaySeconds } from "../../../lib/triage-queue.ts";
+import { triageAttemptsExhausted, triageRetryDelaySeconds } from "../_shared/triage-queue.ts";
 
 const schema = z.object({
   category: z.enum(["Technical Support","Account & Login","Billing & Payments","Subscription","Bug Report","Feature Request","General Inquiry","Security Issue","Other"]),
