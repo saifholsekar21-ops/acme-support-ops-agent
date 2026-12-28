@@ -59,4 +59,4 @@ jobs:
       - name: Apply queue migration
         run: docker exec -i acme-queue-postgres psql -v ON_ERROR_STOP=1 -U postgres -d postgres < supabase/migrations/20261224090000_durable_ticket_triage_queue.sql
       - name: Test enqueue, idempotency, claims, recovery and grants
-        run: docker exec -i acme-queue-postgres psql -v ON_ERROR_STOP=1 -U postgres -d queue_test < supabase/tests/triage_queue.integration.sql
+        run: docker exec -i acme-queue-postgres psql -v ON_ERROR_STOP=1 -U postgres -d postgres < supabase/tests/triage_queue.integration.sql
