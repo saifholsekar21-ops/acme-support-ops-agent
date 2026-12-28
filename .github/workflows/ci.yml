@@ -21,7 +21,7 @@ jobs:
         with:
           node-version: 22
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
       - name: Lint
         run: npm run lint
       - name: Type check
@@ -40,11 +40,11 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
       - name: Start disposable PostgreSQL
-        run: docker run -d --name acme-queue-postgres -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=queue_test -p 5432:5432 postgres:16-alpine
+        run: docker run -d --name acme-queue-postgres -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:16-alpine
       - name: Wait for PostgreSQL
         run: |
           for attempt in $(seq 1 30); do
-            if docker exec acme-queue-postgres pg_isready -U postgres -d queue_test; then
+            if docker exec acme-queue-postgres pg_isready -U postgres -d postgres; then
               exit 0
             fi
             sleep 1
@@ -52,6 +52,6 @@ jobs:
           docker logs acme-queue-postgres
           exit 1
       - name: Apply queue migration
-        run: docker exec -i acme-queue-postgres psql -v ON_ERROR_STOP=1 -U postgres -d queue_test < supabase/migrations/20261224090000_durable_ticket_triage_queue.sql
+        run: docker exec -i acme-queue-postgres psql -v ON_ERROR_STOP=1 -U postgres -d postgres < supabase/migrations/20261224090000_durable_ticket_triage_queue.sql
       - name: Test enqueue, idempotency, claims, recovery and grants
         run: docker exec -i acme-queue-postgres psql -v ON_ERROR_STOP=1 -U postgres -d queue_test < supabase/tests/triage_queue.integration.sql
