@@ -1,5 +1,10 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
+import {
+  canAccessTicket, canAddInternalNote, canAssignTicket, canChangeTicketStatus,
+  canManageKnowledge, canManageTeams, canManageUsers, canPublishKnowledge,
+  canSubmitFeedback, isAdminRole, isStaffRole
+} from "../../../lib/support-policy.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -38,8 +43,8 @@ Deno.serve(async (request: Request) => {
 
   let body: Record<string, unknown>;
   try { body = await request.json(); } catch { return json({ error: "Invalid JSON body." }, 400); }
-  const staff = ["admin", "agent"].includes(profile.role);
-  const adminOnly = profile.role === "admin";
+  const staff = isStaffRole(profile.role);
+  const adminOnly = isAdminRole(profile.role);
 
   if (body.action === "get_admin_workspace") {
     if (!staff) return json({ error: "Staff access is required." }, 403);
@@ -90,7 +95,7 @@ Deno.serve(async (request: Request) => {
     const ticketId = clean(body.ticket_id, 64);
     if (!ticketId) return json({ error: "Ticket ID is required." }, 400);
     const { data: ticket } = await admin.from("tickets").select("id,created_by").eq("id", ticketId).maybeSingle();
-    if (!ticket || (!staff && ticket.created_by !== user.id)) return json({ error: "Ticket not found." }, 404);
+    if (!ticket || !canAccessTicket(profile.role, user.id, ticket.created_by)) return json({ error: "Ticket not found." }, 404);
     let commentsQuery = admin.from("ticket_comments").select("id,ticket_id,author_id,body,is_internal,created_at").eq("ticket_id", ticketId).order("created_at", { ascending: true }).limit(100);
     if (!staff) commentsQuery = commentsQuery.eq("is_internal", false);
     const { data: comments, error: commentsError } = await commentsQuery;
@@ -109,7 +114,7 @@ Deno.serve(async (request: Request) => {
     const comment = clean(body.body, 10000);
     const internal = body.is_internal === true;
     if (!ticketId || !comment) return json({ error: "Ticket and comment are required." }, 400);
-    if (internal && !staff) return json({ error: "Only staff can add internal notes." }, 403);
+    if (internal && !canAddInternalNote(profile.role)) return json({ error: "Only staff can add internal notes." }, 403);
     const { data: ticket } = await admin.from("tickets").select("id,created_by").eq("id", ticketId).maybeSingle();
     if (!ticket || (!staff && ticket.created_by !== user.id)) return json({ error: "Ticket not found." }, 404);
     const { data, error } = await admin.from("ticket_comments")
@@ -126,8 +131,7 @@ Deno.serve(async (request: Request) => {
     const comment = clean(body.comment, 2000);
     if (!ticketId || !Number.isInteger(rating) || rating < 1 || rating > 5) return json({ error: "Provide a ticket and a rating from 1 to 5." }, 400);
     const { data: ticket } = await admin.from("tickets").select("id,created_by,status").eq("id", ticketId).maybeSingle();
-    if (!ticket || ticket.created_by !== user.id) return json({ error: "Ticket not found." }, 404);
-    if (!["closed", "resolved"].includes(ticket.status)) return json({ error: "Feedback is available after a ticket is resolved." }, 409);
+    if (!ticket || !canSubmitFeedback(user.id, ticket.created_by, ticket.status)) return json({ error: "Feedback is available only to the ticket owner after resolution." }, 409);
     const { data, error } = await admin.from("ticket_feedback")
       .insert({ ticket_id: ticketId, customer_id: user.id, rating, comment })
       .select("id,ticket_id,rating,comment,created_at").single();
@@ -142,7 +146,7 @@ Deno.serve(async (request: Request) => {
     if (!ticketId || !["new", "awaiting_review", "escalated", "open", "in_progress", "resolved", "closed"].includes(status)) return json({ error: "Choose a valid ticket status." }, 400);
     const { data: current } = await admin.from("tickets").select("id,status,priority").eq("id", ticketId).maybeSingle();
     if (!current) return json({ error: "Ticket not found." }, 404);
-    if (current.priority === "Critical" && ["resolved", "closed"].includes(status) && profile.role !== "admin") return json({ error: "Critical tickets require administrator oversight before closure." }, 409);
+    if (!canChangeTicketStatus(profile.role, current.priority, status)) return json({ error: "Critical tickets require administrator oversight before closure." }, 409);
     const { data, error } = await admin.from("tickets").update({ status }).eq("id", ticketId).select("id,status,resolved_at,first_response_due_at,resolution_due_at").single();
     if (error) return json({ error: "Ticket status could not be updated." }, 500);
     await admin.from("ticket_events").insert({ ticket_id: ticketId, actor_id: user.id, event_type: "status_changed", details: { from: current.status, to: status } });
@@ -150,7 +154,7 @@ Deno.serve(async (request: Request) => {
   }
 
   if (body.action === "assign_ticket") {
-    if (!staff) return json({ error: "Only support staff can assign tickets." }, 403);
+    if (!canAssignTicket(profile.role)) return json({ error: "Only support staff can assign tickets." }, 403);
     const ticketId = clean(body.ticket_id, 64);
     const assignee = clean(body.assigned_to, 64);
     const teamId = body.team_id === null ? null : clean(body.team_id, 64);
@@ -175,7 +179,7 @@ Deno.serve(async (request: Request) => {
   }
 
   if (body.action === "set_user_role") {
-    if (!adminOnly) return json({ error: "Only admins can manage staff roles." }, 403);
+    if (!canManageUsers(profile.role)) return json({ error: "Only admins can manage staff roles." }, 403);
     const userId = clean(body.user_id, 64);
     const role = clean(body.role, 32);
     if (!userId || !["agent", "customer"].includes(role)) return json({ error: "Choose a valid user and role." }, 400);
@@ -192,7 +196,7 @@ Deno.serve(async (request: Request) => {
   }
 
   if (body.action === "create_team") {
-    if (!adminOnly) return json({ error: "Only admins can create teams." }, 403);
+    if (!canManageTeams(profile.role)) return json({ error: "Only admins can create teams." }, 403);
     const name = clean(body.name, 80);
     const slug = slugify(clean(body.slug, 80) || name);
     if (name.length < 2 || !slug) return json({ error: "A valid team name is required." }, 400);
@@ -202,7 +206,7 @@ Deno.serve(async (request: Request) => {
   }
 
   if (body.action === "add_team_member") {
-    if (!adminOnly) return json({ error: "Only admins can manage team membership." }, 403);
+    if (!canManageTeams(profile.role)) return json({ error: "Only admins can manage team membership." }, 403);
     const teamId = clean(body.team_id, 64);
     const memberId = clean(body.user_id, 64);
     if (!teamId || !memberId) return json({ error: "Team and user are required." }, 400);
@@ -215,7 +219,7 @@ Deno.serve(async (request: Request) => {
   }
 
   if (body.action === "save_article") {
-    if (!staff) return json({ error: "Only support staff can manage knowledge articles." }, 403);
+    if (!canManageKnowledge(profile.role)) return json({ error: "Only support staff can manage knowledge articles." }, 403);
     const id = clean(body.id, 64);
     const title = clean(body.title, 180);
     const content = clean(body.content, 30000);
@@ -229,7 +233,7 @@ Deno.serve(async (request: Request) => {
       if (!existing) return json({ error: "Article not found." }, 404);
       existingPublished = existing.is_published === true;
     }
-    const isPublished = adminOnly ? body.is_published === true : (id ? existingPublished : false);
+    const isPublished = canPublishKnowledge(profile.role) ? body.is_published === true : (id ? existingPublished : false);
     const payload = { title, slug, summary, content, category, is_published: isPublished, created_by: user.id, updated_at: new Date().toISOString() };
     const query = id
       ? admin.from("knowledge_articles").update(payload).eq("id", id)
