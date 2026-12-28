@@ -24,12 +24,17 @@ Deno.serve(async(request:Request)=>{
  if(body.action==="create_ticket"){
   if(!canCreateTicket(profile.role))return json({error:"Only customer accounts can submit tickets."},403);
   const redisUrl=Deno.env.get("UPSTASH_REDIS_REST_URL"),redisToken=Deno.env.get("UPSTASH_REDIS_REST_TOKEN");
+  if(Boolean(redisUrl)!==Boolean(redisToken))return json({error:"Ticket protection is misconfigured. Please contact support."},503);
   if(redisUrl&&redisToken){
    try{
     const limiter=new Ratelimit({redis:new Redis({url:redisUrl,token:redisToken}),limiter:Ratelimit.slidingWindow(10,"1 m"),prefix:"acme:ticket-submit"});
     const limit=await limiter.limit(user.id);
     if(!limit.success)return json({error:"Too many ticket submissions. Please try again shortly."},429);
    }catch{return json({error:"Ticket protection is temporarily unavailable. Please retry shortly."},503)}
+  }else{
+   const {data:allowed,error:rateLimitError}=await admin.rpc("consume_ticket_submission_rate_limit",{p_user_id:user.id,p_limit:10,p_window_seconds:60});
+   if(rateLimitError||typeof allowed!=="boolean")return json({error:"Ticket protection is temporarily unavailable. Please retry shortly."},503);
+   if(!allowed)return json({error:"Too many ticket submissions. Please try again shortly."},429);
   }
   const parsed=ticketInputSchema.safeParse({subject:body.subject,message:body.message});
   if(!parsed.success)return json({error:"Enter a subject (4–180 characters) and message (10–10,000 characters)."},400);
