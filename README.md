@@ -139,14 +139,15 @@ Open [http://localhost:3000](http://localhost:3000).
 
 Apply every SQL migration in `supabase/migrations` in filename order before deploying the Edge Functions. The first migration (`20261222180000_core_schema.sql`) creates the application-owned profiles, tickets, and ticket-events tables and the auth-user profile bootstrap trigger; the later migrations add helpdesk features, activity tracking, SLA fields, and the durable triage queue. Supabase Auth owns `auth.users`; do not create or modify that platform table in production.
 
-The repository CI applies the complete migration sequence to a disposable PostgreSQL database and checks profile bootstrap, customer-to-customer isolation, staff visibility, private-note visibility, and read-only browser grants. These tests are not a substitute for running the same checks against a Supabase preview project.
+The repository CI applies the complete migration sequence to disposable PostgreSQL and checks profile bootstrap, customer-to-customer isolation, staff visibility, private-note visibility, and browser write restrictions. A separate workflow integration suite covers ticket creation, durable queue enqueue/claim/recovery, triage state updates, team assignment, public replies, private notes, first-response and resolution SLAs, reopening, feedback, and customer isolation. These database tests do not replace real Supabase Auth, Edge Function, or deployed Rust/NVIDIA preview tests.
 
 Configure the following server-side Edge Function secrets in the Supabase project when using Rust triage:
 
 | Secret | Purpose |
 |---|---|
 | `RUST_AGENT_URL` | HTTPS base URL of the deployed Rust agent |
-| `RUST_AGENT_TOKEN` | Bearer token shared with the Rust service; used only by the triage worker |\n| `TRIAGE_WORKER_SECRET` | Independent random secret (32+ characters) required to invoke the worker |
+| `RUST_AGENT_TOKEN` | Bearer token shared with the Rust service; used only by the triage worker |
+| `TRIAGE_WORKER_SECRET` | Independent random secret (32+ characters) required to invoke the worker |
 | `UPSTASH_REDIS_REST_URL` | Optional Redis REST endpoint for ticket-submission rate limiting |
 | `UPSTASH_REDIS_REST_TOKEN` | Optional Redis REST token |
 
@@ -220,13 +221,16 @@ Keep production traffic on its existing route while validating preview deploymen
 
 ## Continuous integration
 
-The GitHub Actions workflow runs the web verification pipeline for pushes to `main` and pull requests targeting `main`. The Rust workflow runs for Rust-service changes and includes formatting, Clippy, and tests:
+The GitHub Actions workflows run the web verification pipeline, full migration-chain and ticket-workflow PostgreSQL integration tests, queue integration tests, and Deno type checks for Edge Functions. The Rust workflow runs for Rust-service changes and includes formatting, Clippy, and tests. Both workflows use read-only repository permissions; CI no longer writes generated lockfiles back to the feature branch:
 
 1. Install Node.js dependencies.
 2. Run ESLint.
 3. Run TypeScript type checking.
 4. Run Vitest.
 5. Create a Next.js production build.
+6. Apply every SQL migration to disposable PostgreSQL and run schema, RLS, ticket-workflow, SLA, and queue recovery tests.
+7. Type-check the Supabase Edge Functions with Deno.
+8. Run Rust formatting, Clippy, and locked Cargo tests.
 
 The Rust service also has its own test suite and should be tested with Cargo:
 
@@ -237,6 +241,21 @@ cargo test
 
 A green CI run verifies only the checks included in that workflow. It does not, by itself, verify live Supabase permissions, deployed NVIDIA inference, production environment configuration, or end-to-end customer workflows.
 
+## Release readiness checklist
+
+Do not promote this branch to production until every applicable item below has evidence:
+
+- **Preview database:** create or select a dedicated Acme Support preview project; verify it is isolated from production; apply the four migrations in filename order; inspect the resulting schema and migration history.
+- **Authentication and authorization:** test signup, email confirmation, sign-in, password recovery, expired sessions, customer A/B isolation, agent access, admin-only role/team operations, and private-note visibility through real Supabase Auth sessions and Edge Functions.
+- **Workflow:** submit a synthetic ticket through the preview proxy; verify durable enqueue, worker claim, Rust/NVIDIA inference, human-review state, assignment, customer reply, private note, status transitions, SLA timestamps, feedback, and retry/exhaustion recovery.
+- **Secrets:** configure RUST_AGENT_URL, RUST_AGENT_TOKEN, and TRIAGE_WORKER_SECRET only in Supabase Edge Function secrets; configure NVIDIA_API_KEY and RUST_AGENT_TOKEN only in the Rust host. Never put server credentials in NEXT_PUBLIC_ variables.
+- **Scheduling:** configure and monitor a trusted scheduler for process-ticket-triage; verify it uses the publishable/anon gateway key plus the independent worker secret, never the service-role key.
+- **Web preview:** set NEXT_PUBLIC_TICKET_SUBMISSION_FUNCTION=submit-ticket-rust-preview only in Vercel Preview. Keep Production on its existing submission route until approval.
+- **Availability and monitoring:** configure an always-on Rust service for production SLA workloads; validate /ready, a real inference smoke test, structured logs, error reporting, queue age/attempt alerts, and Supabase/Vercel/Render health.
+- **Backups and rollback:** confirm the preview-to-production migration plan, available database backup/PITR coverage, and restore procedure before production DDL. Prefer forward corrective migrations over destructive rollback. If application validation fails, roll back the web deployment and restore the prior submission-function environment value.
+- **Approval:** production migration, production routing changes, and production deployment require explicit approval after preview evidence is reviewed.
+
+The checked-in Render Blueprint currently uses the free plan. That is suitable for preview only; its sleep/cold-start behavior is not suitable for production SLA commitments. An always-on plan may incur charges and must be selected deliberately.
 ## Project status
 
 This repository contains the customer/staff support application and the standalone Rust triage integration. Deployment status depends on the target branch and environment. The Rust preview path must be validated independently before production traffic is switched to it.
