@@ -2,6 +2,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { z } from "npm:zod@4.6.7";
 import { triageAttemptsExhausted, triageRetryDelaySeconds } from "../_shared/triage-queue.ts";
+import { shouldRequireHumanReview } from "../_shared/support-policy.ts";
 
 const schema = z.object({
   category: z.enum(["Technical Support","Account & Login","Billing & Payments","Subscription","Bug Report","Feature Request","General Inquiry","Security Issue","Other"]),
@@ -75,7 +76,7 @@ Deno.serve(async (request: Request) => {
 
     if (result) {
       const security = result.security_flag || result.category === "Security Issue";
-      const human = result.requires_human_review || result.confidence < 0.75 || security || result.priority === "Critical";
+      const human = shouldRequireHumanReview(result.confidence, result.requires_human_review, security, result.priority);
       const {data:updatedTicket,error:updateError} = await db.from("tickets").update({
         category: security ? "Security Issue" : result.category,
         priority: result.priority,
