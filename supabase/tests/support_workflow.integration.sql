@@ -2,24 +2,29 @@
 
 -- Synthetic end-to-end database workflow coverage. Runs only on disposable PostgreSQL.
 insert into auth.users(id,email,raw_user_meta_data) values
- ('40000000-0000-4000-8000-000000000004','workflow-customer-a@example.test','{"full_name":"Workflow Customer A"}'),
- ('50000000-0000-4000-8000-000000000005','workflow-customer-b@example.test','{"full_name":"Workflow Customer B"}'),
- ('60000000-0000-4000-8000-000000000006','workflow-agent@example.test','{"full_name":"Workflow Agent"}'),
- ('70000000-0000-4000-8000-000000000007','workflow-admin@example.test','{"full_name":"Workflow Admin"}');
+ ('80000000-0000-4000-8000-000000000008','workflow-customer-a@example.test','{"full_name":"Workflow Customer A","role":"admin"}'),
+ ('90000000-0000-4000-8000-000000000009','workflow-customer-b@example.test','{"full_name":"Workflow Customer B"}'),
+ ('a2000000-0000-4000-8000-00000000000a','workflow-agent@example.test','{"full_name":"Workflow Agent"}'),
+ ('b2000000-0000-4000-8000-00000000000b','workflow-admin@example.test','{"full_name":"Workflow Admin"}');
 
 update public.profiles set role='agent'
-where id='60000000-0000-4000-8000-000000000006';
+where id='a2000000-0000-4000-8000-00000000000a';
+do $ begin
+  if (select role from public.profiles where id='80000000-0000-4000-8000-000000000008') <> 'customer' then
+    raise exception 'user-supplied metadata must not grant an elevated profile role';
+  end if;
+end; $;
 update public.profiles set role='admin'
-where id='70000000-0000-4000-8000-000000000007';
+where id='b2000000-0000-4000-8000-00000000000b';
 
 begin;
 set local role service_role;
 
 do $$
 declare
-  customer_a constant uuid := '40000000-0000-4000-8000-000000000004';
-  customer_b constant uuid := '50000000-0000-4000-8000-000000000005';
-  agent_id constant uuid := '60000000-0000-4000-8000-000000000006';
+  customer_a constant uuid := '80000000-0000-4000-8000-000000000008';
+  customer_b constant uuid := '90000000-0000-4000-8000-000000000009';
+  agent_id constant uuid := 'a2000000-0000-4000-8000-00000000000a';
   ticket_a uuid;
   ticket_b uuid;
   v_team_id uuid;
@@ -139,7 +144,7 @@ commit;
 -- Customer A sees only their ticket and public conversation, never private notes.
 begin;
 set local role authenticated;
-select set_config('request.jwt.claim.sub','40000000-0000-4000-8000-000000000004',true);
+select set_config('request.jwt.claim.sub','80000000-0000-4000-8000-000000000008',true);
 do $$
 begin
   if (select count(*) from public.tickets) <> 1 then
@@ -161,7 +166,7 @@ rollback;
 -- Customer B cannot see Customer A's ticket, comments, events, or feedback.
 begin;
 set local role authenticated;
-select set_config('request.jwt.claim.sub','50000000-0000-4000-8000-000000000005',true);
+select set_config('request.jwt.claim.sub','90000000-0000-4000-8000-000000000009',true);
 do $$
 begin
   if (select count(*) from public.tickets) <> 1
@@ -184,7 +189,7 @@ rollback;
 -- Staff can work the shared queue and inspect internal notes; browser DML remains denied.
 begin;
 set local role authenticated;
-select set_config('request.jwt.claim.sub','60000000-0000-4000-8000-000000000006',true);
+select set_config('request.jwt.claim.sub','a2000000-0000-4000-8000-00000000000a',true);
 do $$
 begin
   if (select count(*) from public.tickets where subject like 'Workflow ticket %') <> 2 then
