@@ -18,8 +18,9 @@ Apply the repository migrations in lexical filename order to an empty disposable
 2. `20261223190000_helpdesk_foundation.sql`
 3. `20261223193000_admin_realtime_activity.sql`
 4. `20261224090000_durable_ticket_triage_queue.sql`
+5. `20261228120000_ticket_submission_rate_limit.sql`
 
-The CI `schema-integration` job applies the complete sequence and runs `supabase/tests/core_schema.integration.sql`. The separate `queue-integration` job validates enqueueing, idempotency, atomic claiming, stale-lock recovery, attempt limits, and grants.
+The CI `schema-integration` job applies the complete sequence and runs the core-schema, support-workflow, and atomic ticket-submission rate-limit integration tests. The separate `queue-integration` job validates enqueueing, idempotency, atomic claiming, stale-lock recovery, attempt limits, and grants. Ticket submission always enforces a per-user limit: Redis is an optional fast path, with the PostgreSQL function used when Redis is not configured.
 
 After applying migrations to the Supabase preview branch:
 
