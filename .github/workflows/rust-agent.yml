@@ -1,7 +1,7 @@
 name: Rust agent checks
 
 concurrency:
-  group: rust-agent-${{ github.head_ref || github.ref }}
+  group: rust-agent-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 permissions:
@@ -61,5 +61,5 @@ jobs:
         with:
           workspaces: services/rust-agent -> target
       - run: cargo fmt --all -- --check
-      - run: cargo clippy --all-targets --all-features -- -D warnings
-      - run: cargo test
+      - run: cargo clippy --locked --all-targets --all-features -- -D warnings
+      - run: cargo test --locked
