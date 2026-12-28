@@ -3,7 +3,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import {
   canAccessTicket, canAddInternalNote, canAssignTicket, canChangeTicketStatus,
   canManageKnowledge, canManageTeams, canManageUsers, canPublishKnowledge,
-  canSubmitFeedback, isAdminRole, isStaffRole
+  canSubmitFeedback, isStaffRole
 } from "../_shared/support-policy.ts";
 
 const corsHeaders = {
@@ -44,7 +44,6 @@ Deno.serve(async (request: Request) => {
   let body: Record<string, unknown>;
   try { body = await request.json(); } catch { return json({ error: "Invalid JSON body." }, 400); }
   const staff = isStaffRole(profile.role);
-  const adminOnly = isAdminRole(profile.role);
 
   if (body.action === "get_admin_workspace") {
     if (!staff) return json({ error: "Staff access is required." }, 403);
@@ -147,8 +146,8 @@ Deno.serve(async (request: Request) => {
     const { data: current } = await admin.from("tickets").select("id,status,priority").eq("id", ticketId).maybeSingle();
     if (!current) return json({ error: "Ticket not found." }, 404);
     if (!canChangeTicketStatus(profile.role, current.priority, status)) return json({ error: "Critical tickets require administrator oversight before closure." }, 409);
-    const { data, error } = await admin.from("tickets").update({ status }).eq("id", ticketId).select("id,status,resolved_at,first_response_due_at,resolution_due_at").single();
-    if (error) return json({ error: "Ticket status could not be updated." }, 500);
+    const { data, error } = await admin.from("tickets").update({ status }).eq("id", ticketId).eq("status", current.status).select("id,status,resolved_at,first_response_due_at,resolution_due_at").maybeSingle();
+    if (error || !data) return json({ error: "Ticket changed while the status update was being saved. Refresh and try again." }, 409);
     await admin.from("ticket_events").insert({ ticket_id: ticketId, actor_id: user.id, event_type: "status_changed", details: { from: current.status, to: status } });
     return json({ ticket: data });
   }
