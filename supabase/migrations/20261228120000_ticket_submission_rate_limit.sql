@@ -36,12 +36,12 @@ begin
   on conflict (user_id) do update
   set
     window_started_at = case
-      when rate_limit.window_started_at <= statement_timestamp() - make_interval(secs => p_window_seconds)
+      when rate_limit.window_started_at <= clock_timestamp() - make_interval(secs => p_window_seconds)
         then clock_timestamp()
       else rate_limit.window_started_at
     end,
     request_count = case
-      when rate_limit.window_started_at <= statement_timestamp() - make_interval(secs => p_window_seconds)
+      when rate_limit.window_started_at <= clock_timestamp() - make_interval(secs => p_window_seconds)
         then 1
       else rate_limit.request_count + 1
     end
