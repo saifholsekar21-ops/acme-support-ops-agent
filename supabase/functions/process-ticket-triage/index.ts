@@ -75,7 +75,7 @@ Deno.serve(async (request: Request) => {
     if (result) {
       const security = result.security_flag || result.category === "Security Issue";
       const human = result.requires_human_review || security || result.priority === "Critical";
-      const {error:updateError} = await db.from("tickets").update({
+      const {data:updatedTicket,error:updateError} = await db.from("tickets").update({
         category: security ? "Security Issue" : result.category,
         priority: result.priority,
         sentiment: result.sentiment,
@@ -86,7 +86,12 @@ Deno.serve(async (request: Request) => {
         ai_action: security || result.priority === "Critical" ? "escalate_to_human" : result.recommended_action,
         status: human ? "awaiting_human_triage" : "awaiting_review",
         review_status: human ? "awaiting_human_triage" : "pending"
-      }).eq("id",job.ticket_id);
+      }).eq("id",job.ticket_id).eq("status","triage_pending").select("id").maybeSingle();
+      if (!updateError && !updatedTicket) {
+        await db.from("ticket_triage_jobs").update({status:"completed",locked_at:null,last_error:"ticket_status_changed_during_triage",updated_at:new Date().toISOString()}).eq("id",job.id);
+        completed++;
+        continue;
+      }
       if (!updateError) {
         await db.from("ticket_events").insert({ticket_id:job.ticket_id,event_type:"ai_triage_completed",details:{category:security?"Security Issue":result.category,priority:result.priority,confidence:result.confidence,requires_human_review:human,security_flag:security}});
         await db.from("ticket_triage_jobs").update({status:"completed",locked_at:null,last_error:null,updated_at:new Date().toISOString()}).eq("id",job.id);
