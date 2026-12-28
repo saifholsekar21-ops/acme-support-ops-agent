@@ -22,17 +22,16 @@ declare
   agent_id constant uuid := '60000000-0000-4000-8000-000000000006';
   ticket_a uuid;
   ticket_b uuid;
-  team_id uuid;
+  v_team_id uuid;
   job public.ticket_triage_jobs%rowtype;
   first_response timestamptz;
-  resolution_due timestamptz;
 begin
   insert into public.teams(name,slug)
   values ('Workflow Team','workflow-team')
-  returning id into team_id;
+  returning id into v_team_id;
 
   insert into public.team_members(team_id,user_id,team_role)
-  values (team_id,agent_id,'lead');
+  values (v_team_id,agent_id,'lead');
 
   insert into public.tickets(subject,message,customer_email,created_by,status,priority,idempotency_key)
   values ('Workflow ticket A','Synthetic workflow test request for customer A.','workflow-customer-a@example.test',customer_a,'triage_pending','High',gen_random_uuid())
@@ -80,12 +79,12 @@ begin
   where id=job.id;
 
   update public.tickets
-  set assigned_to=agent_id,team_id=team_id
+  set assigned_to=agent_id,team_id=v_team_id
   where id=ticket_a;
 
   if not exists (
     select 1 from public.tickets
-    where id=ticket_a and assigned_to=agent_id and team_id=team_id
+    where id=ticket_a and assigned_to=agent_id and team_id=v_team_id
   ) then
     raise exception 'ticket assignment to a team member must persist';
   end if;
@@ -116,9 +115,6 @@ begin
 
   insert into public.ticket_feedback(ticket_id,customer_id,rating,comment)
   values (ticket_a,customer_a,5,'Synthetic workflow feedback');
-
-  select resolution_due_at into resolution_due
-  from public.tickets where id=ticket_a;
 
   update public.tickets set status='open' where id=ticket_a;
   if not exists (
@@ -155,8 +151,8 @@ begin
   if (select count(*) from public.ticket_feedback) <> 1 then
     raise exception 'customer A must see their own feedback';
   end if;
-  if (select count(*) from public.ticket_triage_jobs) <> 0 then
-    raise exception 'customers must not read triage jobs';
+  if has_table_privilege(current_user,'public.ticket_triage_jobs','SELECT') then
+    raise exception 'customers must not have direct read access to triage jobs';
   end if;
 end;
 $$;
