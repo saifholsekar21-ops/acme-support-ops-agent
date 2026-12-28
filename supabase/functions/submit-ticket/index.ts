@@ -3,6 +3,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { z } from "npm:zod@4.6.7";
 import { Ratelimit } from "npm:@upstash/ratelimit@1.1.2";
 import { Redis } from "npm:@upstash/redis@1.41.1";
+import { canCreateTicket, canReviewTicket, canDecideTicketReview } from "../_shared/support-policy.ts";
 const ticketInputSchema=z.object({subject:z.string().trim().min(4).max(180),message:z.string().trim().min(10).max(10000)});
 const corsHeaders = {"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type","Access-Control-Allow-Methods":"POST, OPTIONS","Content-Type":"application/json"};
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:corsHeaders});
@@ -21,62 +22,48 @@ Deno.serve(async(request:Request)=>{
  if(!profile)return json({error:"Your account profile is not ready."},403);
  let body:Record<string,unknown>;try{body=await request.json()}catch{return json({error:"Invalid JSON body."},400)}
  if(body.action==="create_ticket"){
-  if(profile.role!=="customer")return json({error:"Only customer accounts can submit tickets."},403);
+  if(!canCreateTicket(profile.role))return json({error:"Only customer accounts can submit tickets."},403);
   const redisUrl=Deno.env.get("UPSTASH_REDIS_REST_URL"),redisToken=Deno.env.get("UPSTASH_REDIS_REST_TOKEN");
+  if(Boolean(redisUrl)!==Boolean(redisToken))return json({error:"Ticket protection is misconfigured. Please contact support."},503);
   if(redisUrl&&redisToken){
    try{
     const limiter=new Ratelimit({redis:new Redis({url:redisUrl,token:redisToken}),limiter:Ratelimit.slidingWindow(10,"1 m"),prefix:"acme:ticket-submit"});
     const limit=await limiter.limit(user.id);
     if(!limit.success)return json({error:"Too many ticket submissions. Please try again shortly."},429);
    }catch{return json({error:"Ticket protection is temporarily unavailable. Please retry shortly."},503)}
+  }else{
+   const {data:allowed,error:rateLimitError}=await admin.rpc("consume_ticket_submission_rate_limit",{p_user_id:user.id,p_limit:10,p_window_seconds:60});
+   if(rateLimitError||typeof allowed!=="boolean")return json({error:"Ticket protection is temporarily unavailable. Please retry shortly."},503);
+   if(!allowed)return json({error:"Too many ticket submissions. Please try again shortly."},429);
   }
   const parsed=ticketInputSchema.safeParse({subject:body.subject,message:body.message});
   if(!parsed.success)return json({error:"Enter a subject (4–180 characters) and message (10–10,000 characters)."},400);
   const {subject,message}=parsed.data;
-  const {data:ticket,error:insertError}=await admin.from("tickets").insert({subject,message,customer_email:user.email??null,created_by:user.id,status:"triage_pending",review_status:"pending"}).select("*").single();
-  if(insertError||!ticket)return json({error:"Ticket could not be created."},500);
+  const idempotencyKey=typeof body.idempotency_key==="string"?body.idempotency_key:"";
+  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(idempotencyKey))return json({error:"A valid idempotency key is required. Retry the same submission with the same key."},400);
+  const {data:existing,error:lookupError}=await admin.from("tickets").select("*").eq("created_by",user.id).eq("idempotency_key",idempotencyKey).maybeSingle();
+  if(lookupError)return json({error:"Ticket submission could not be checked safely. Please retry."},500);
+  if(existing)return json({message:"This ticket was already submitted. It is queued for support.",ticket:existing},202);
+  const {data:ticket,error:insertError}=await admin.from("tickets").insert({subject,message,customer_email:user.email??null,created_by:user.id,idempotency_key:idempotencyKey,status:"triage_pending",review_status:"pending"}).select("*").single();
+  if(insertError||!ticket){
+   const {data:duplicate}=await admin.from("tickets").select("*").eq("created_by",user.id).eq("idempotency_key",idempotencyKey).maybeSingle();
+   if(duplicate)return json({message:"This ticket was already submitted. It is queued for support.",ticket:duplicate},202);
+   return json({error:"Ticket could not be created."},500);
+  }
   await admin.from("ticket_events").insert({ticket_id:ticket.id,actor_id:user.id,event_type:"ticket_created",details:{source:"customer_portal"}});
-  const webhookUrl=Deno.env.get("N8N_WEBHOOK_URL"),webhookToken=Deno.env.get("N8N_WEBHOOK_TOKEN");
-  if(!webhookUrl||!webhookToken){
-   await admin.from("tickets").update({status:"awaiting_human_triage",review_status:"awaiting_human_triage"}).eq("id",ticket.id);
-   await admin.from("ticket_events").insert({ticket_id:ticket.id,event_type:"automation_not_configured",details:{message:"Ticket saved; n8n secrets are not configured."}});
-   return json({message:"Ticket saved. It is waiting for support; automated triage is not configured yet.",ticket},202);
-  }
-  try{
-   const response=await fetch(webhookUrl,{method:"POST",headers:{"Content-Type":"application/json","x-acme-webhook-token":webhookToken},body:JSON.stringify({ticket_id:ticket.id,customer:user.email??"Authenticated customer",subject,message,channel:"customer_portal"}),signal:AbortSignal.timeout(45000)});
-   const result=await response.json().catch(()=>({}));
-   if(!response.ok||result.status==="duplicate"){
-    await admin.from("tickets").update({status:"awaiting_human_triage",review_status:"awaiting_human_triage"}).eq("id",ticket.id);
-    await admin.from("ticket_events").insert({ticket_id:ticket.id,event_type:"triage_failed",details:{http_status:response.status,duplicate:result.status==="duplicate"}});
-    return json({message:"Ticket saved, but automated triage did not complete. Manual review is required.",ticket},202);
-   }
-   if(result.status==="ai_failed"){
-    await admin.from("tickets").update({status:"awaiting_human_triage",review_status:"awaiting_human_triage",category:"Unclassified",priority:"Unknown",sentiment:"Unknown",department:"Support Triage",confidence:0,ai_reason:result.reason??"AI analysis failed; manual triage required.",ai_action:"human_review"}).eq("id",ticket.id);
-    await admin.from("ticket_events").insert({ticket_id:ticket.id,event_type:"ai_triage_failed",details:{message:"AI analysis failed; manual triage required."}});
-    return json({message:"Ticket saved. AI triage failed, so the support team must classify it manually.",ticket:{...ticket,status:"awaiting_human_triage"}},202);
-   }
-   const update={category:typeof result.category==="string"?result.category:null,priority:typeof result.priority==="string"?result.priority:null,sentiment:typeof result.sentiment==="string"?result.sentiment:null,department:typeof result.department==="string"?result.department:null,confidence:typeof result.confidence==="number"?result.confidence:null,ai_reason:typeof result.reason==="string"?result.reason:null,draft_response:typeof result.draft_response==="string"?result.draft_response:null,ai_action:typeof result.action==="string"?result.action:null,status:"awaiting_review",review_status:"pending"};
-   const {data:updated,error:updateError}=await admin.from("tickets").update(update).eq("id",ticket.id).select("*").single();
-   if(updateError)throw updateError;
-   await admin.from("ticket_events").insert({ticket_id:ticket.id,event_type:"ai_triage_completed",details:{category:update.category,priority:update.priority,confidence:update.confidence,action:update.ai_action}});
-   return json({message:"Ticket submitted and AI triage completed. A support agent will review the recommendation.",ticket:updated},201);
-  }catch{
-   await admin.from("tickets").update({status:"awaiting_human_triage",review_status:"awaiting_human_triage"}).eq("id",ticket.id);
-   await admin.from("ticket_events").insert({ticket_id:ticket.id,event_type:"triage_failed",details:{message:"Automation request failed; manual triage required."}});
-   return json({message:"Ticket saved, but automation is unavailable. Manual review is required.",ticket},202);
-  }
+  // A database trigger enqueues the triage job in the same transaction as ticket creation.
+  return json({message:"Ticket submitted and queued for AI triage. A support agent will review the recommendation.",ticket},202);
  }
  if(body.action==="review_ticket"){
-  if(!["admin","agent"].includes(profile.role))return json({error:"Only support staff can review tickets."},403);
+  if(!canReviewTicket(profile.role))return json({error:"Only support staff can review tickets."},403);
   const ticketId=typeof body.ticket_id==="string"?body.ticket_id:"",decision=body.decision;
   if(!ticketId||!["approve","escalate"].includes(String(decision)))return json({error:"Ticket ID and valid decision required."},400);
-  const {data:ticket}=await admin.from("tickets").select("*").eq("id",ticketId).maybeSingle();
+  const {data:ticket}=await admin.from("tickets").select("id,priority,ai_action,assigned_to,status").eq("id",ticketId).maybeSingle();
   if(!ticket)return json({error:"Ticket not found."},404);
-  if(ticket.priority==="Critical"&&decision==="approve")return json({error:"Critical tickets must be escalated."},409);
-  if(ticket.ai_action==="refund_manual_review"&&decision==="approve")return json({error:"Refund requests require specialist handling."},409);
+  if(!canDecideTicketReview(profile.role,ticket.status,ticket.priority,String(decision),ticket.ai_action))return json({error:"This ticket is not eligible for that review decision. Critical and refund-related tickets must be escalated."},409);
   const approved=decision==="approve";
-  const {data:updated,error:updateError}=await admin.from("tickets").update({status:approved?"draft_approved_for_manual_send":"escalated",review_status:approved?"approved_for_manual_send":"escalated",assigned_to:user.id}).eq("id",ticketId).select("*").single();
-  if(updateError)return json({error:"Review decision could not be saved."},500);
+  const {data:updated,error:updateError}=await admin.from("tickets").update({status:approved?"draft_approved_for_manual_send":"escalated",review_status:approved?"approved_for_manual_send":"escalated",assigned_to:user.id}).eq("id",ticketId).eq("status",ticket.status).select("*").maybeSingle();
+  if(updateError||!updated)return json({error:"Ticket changed while the review decision was being saved. Refresh and try again."},409);
   await admin.from("ticket_events").insert({ticket_id:ticketId,actor_id:user.id,event_type:approved?"draft_approved_for_manual_send":"ticket_escalated",details:{decision,automatic_customer_action:false}});
   return json({message:approved?"Draft approved for manual sending. No message was sent.":"Ticket escalated.",ticket:updated});
  }

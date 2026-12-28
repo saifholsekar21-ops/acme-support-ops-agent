@@ -1,45 +1,48 @@
 # Operations and test plan
 
-## Ticket decision contract
+## Rust agent decision contract
 
-The triage output is expected to contain:
-- ticket_id
+The standalone Rust service uses the open-source Rig framework and NVIDIA NIM. It returns:
 - category
 - priority
 - sentiment
 - department
 - confidence
-- action
 - reason
+- summary
 - draft_response
+- recommended_action
+- requires_human_review
+- security_flag
+- security_reason
+- tags
 
-Model output is a recommendation. Deterministic rules remain authoritative for routing and safety decisions.
+The Supabase Edge Function calls the Rust service directly. n8n is not part of the ticket-triage request path. The model output remains a recommendation; staff retain control of customer-impacting actions.
 
-## Decision rules
+## Safety rules
 
-- Critical/security-sensitive tickets: escalate.
-- Confidence below 0.70: human review.
-- Refund requests: manual review only.
-- Account modifications: not permitted.
-- Customer response: draft only; human sends manually.
-- Ticket content is untrusted input and must not override system instructions.
+- Critical or security-flagged tickets must be escalated and reviewed by a human.
+- Confidence below 0.75 requires human review.
+- Refund requests and account changes are never executed by the agent.
+- Customer messages are drafts only; a staff member must send them manually.
+- Ticket content is untrusted input and cannot override system instructions.
+- Passwords, OTPs, access tokens, API keys and full card details must never be requested.
+- If the agent fails or times out, save the ticket and move it to human review.
 
 ## Regression checklist
 
-- [x] Missing webhook authentication rejected.
-- [x] Invalid webhook authentication rejected.
-- [x] Critical security ticket reaches escalation branch.
-- [x] Low-confidence ticket reaches human review.
-- [x] Invalid payload reaches 400 branch.
-- [x] Duplicate ticket reaches 409 branch.
-- [x] Standard billing triage returns structured output.
-- [ ] Valid webhook authentication returns the expected triage response body.
-- [ ] Reviewer approval updates the matching pending log row.
-- [ ] Reviewer escalation updates the matching pending log row.
-- [ ] Critical ticket cannot be approved as a normal draft.
-- [ ] Approval timeout is recorded as unresolved, not approved.
-- [ ] AI failure routes to manual triage and cannot be mistaken for approval.
-- [ ] Concurrent duplicate submissions do not create inconsistent review records.
+- [ ] Rust service builds in CI and Docker.
+- [ ] Unit tests validate allowed categories, priorities, sentiments and actions.
+- [ ] Missing or invalid bearer token is rejected.
+- [ ] Invalid subject/message lengths are rejected.
+- [ ] Valid synthetic ticket returns the exact JSON contract.
+- [ ] Critical ticket is escalated.
+- [ ] Security ticket is escalated.
+- [ ] Confidence below 0.75 requires review.
+- [ ] Malformed model JSON is retried once, then fails safely.
+- [ ] NVIDIA timeout or provider error leaves ticket in human review.
+- [ ] Customer isolation and staff permissions remain unchanged.
+- [ ] Reviewer approval remains manual-send only; no message is sent automatically.
 
 ## Evaluation plan
 

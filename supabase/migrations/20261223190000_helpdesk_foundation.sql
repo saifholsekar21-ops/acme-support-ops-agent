@@ -136,6 +136,7 @@ create index if not exists tickets_resolution_due_idx on public.tickets(resoluti
 revoke all on table public.teams, public.team_members, public.ticket_comments, public.knowledge_articles, public.ticket_feedback from anon;
 revoke insert, update, delete, truncate, references, trigger on table public.teams, public.team_members, public.ticket_comments, public.knowledge_articles, public.ticket_feedback from authenticated;
 grant select on table public.teams, public.team_members, public.ticket_comments, public.knowledge_articles, public.ticket_feedback to authenticated;
+grant all on table public.teams, public.team_members, public.ticket_comments, public.knowledge_articles, public.ticket_feedback to service_role;
 
 create or replace function public.apply_ticket_sla()
 returns trigger language plpgsql set search_path = public as $$

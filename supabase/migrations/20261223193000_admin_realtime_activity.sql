@@ -60,6 +60,7 @@ for select to authenticated using (
 revoke all on table public.user_activity_sessions, public.user_activity_events from anon;
 grant select, insert, update on table public.user_activity_sessions to authenticated;
 grant insert, select on table public.user_activity_events to authenticated;
+grant all on table public.user_activity_sessions, public.user_activity_events to service_role;
 
 do $$
 begin

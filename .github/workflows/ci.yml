@@ -21,7 +21,7 @@ jobs:
         with:
           node-version: 22
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
       - name: Lint
         run: npm run lint
       - name: Type check
@@ -33,3 +33,74 @@ jobs:
         env:
           NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder-not-a-secret
+  schema-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Start disposable PostgreSQL
+        run: docker run -d --name acme-schema-postgres -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:16-alpine
+      - name: Wait for PostgreSQL
+        run: |
+          for attempt in $(seq 1 30); do
+            if docker exec acme-schema-postgres pg_isready -U postgres -d postgres >/dev/null 2>&1; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs acme-schema-postgres
+          exit 1
+      - name: Prepare Supabase Auth and PostgreSQL roles
+        run: docker exec -i acme-schema-postgres psql -v ON_ERROR_STOP=1 -U postgres -d postgres < supabase/tests/core_schema.setup.sql
+      - name: Apply complete migration sequence
+        run: |
+          for migration in supabase/migrations/*.sql; do
+            echo "Applying $migration"
+            docker exec -i acme-schema-postgres psql -v ON_ERROR_STOP=1 -U postgres -d postgres < "$migration"
+          done
+      - name: Test auth bootstrap, customer isolation and staff access
+        run: docker exec -i acme-schema-postgres psql -v ON_ERROR_STOP=1 -U postgres -d postgres < supabase/tests/core_schema.integration.sql
+      - name: Test complete support ticket workflow and permissions
+        run: docker exec -i acme-schema-postgres psql -v ON_ERROR_STOP=1 -U postgres -d postgres < supabase/tests/support_workflow.integration.sql
+      - name: Test atomic ticket submission rate limiting
+        run: docker exec -i acme-schema-postgres psql -v ON_ERROR_STOP=1 -U postgres -d postgres < supabase/tests/rate_limit.integration.sql
+  queue-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Start disposable PostgreSQL
+        run: docker run -d --name acme-queue-postgres -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:16-alpine
+      - name: Wait for PostgreSQL to finish initialization
+        run: |
+          for attempt in $(seq 1 30); do
+            if docker exec acme-queue-postgres psql -v ON_ERROR_STOP=1 -U postgres -d postgres -Atqc "SELECT 1" >/dev/null 2>&1; then
+              sleep 2
+              if docker exec acme-queue-postgres psql -v ON_ERROR_STOP=1 -U postgres -d postgres -Atqc "SELECT 1" >/dev/null 2>&1; then
+                exit 0
+              fi
+            fi
+            sleep 1
+          done
+          docker logs acme-queue-postgres
+          exit 1
+      - name: Prepare disposable ticket schema and roles
+        run: docker exec -i acme-queue-postgres psql -v ON_ERROR_STOP=1 -U postgres -d postgres < supabase/tests/triage_queue.setup.sql
+      - name: Apply queue migration
+        run: docker exec -i acme-queue-postgres psql -v ON_ERROR_STOP=1 -U postgres -d postgres < supabase/migrations/20261224090000_durable_ticket_triage_queue.sql
+      - name: Test enqueue, idempotency, claims, recovery and grants
+        run: docker exec -i acme-queue-postgres psql -v ON_ERROR_STOP=1 -U postgres -d postgres < supabase/tests/triage_queue.integration.sql
+  edge-function-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type-check Supabase Edge Functions
+        run: deno check supabase/functions/submit-ticket/index.ts supabase/functions/submit-ticket-rust-preview/index.ts supabase/functions/ticket-operations/index.ts supabase/functions/process-ticket-triage/index.ts

@@ -1,0 +1,1 @@
+Unit tests for output validation and safety invariants live alongside the triage module. They do not require NVIDIA credentials or network access. Live provider tests should use synthetic ticket text and must never run automatically in CI.
