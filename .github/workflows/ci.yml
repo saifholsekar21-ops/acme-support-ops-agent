@@ -61,6 +61,8 @@ jobs:
           done
       - name: Test auth bootstrap, customer isolation and staff access
         run: docker exec -i acme-schema-postgres psql -v ON_ERROR_STOP=1 -U postgres -d postgres < supabase/tests/core_schema.integration.sql
+      - name: Test complete support ticket workflow and permissions
+        run: docker exec -i acme-schema-postgres psql -v ON_ERROR_STOP=1 -U postgres -d postgres < supabase/tests/support_workflow.integration.sql
   queue-integration:
     runs-on: ubuntu-latest
     timeout-minutes: 10
