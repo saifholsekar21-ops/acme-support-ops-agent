@@ -60,3 +60,15 @@ jobs:
         run: docker exec -i acme-queue-postgres psql -v ON_ERROR_STOP=1 -U postgres -d postgres < supabase/migrations/20261224090000_durable_ticket_triage_queue.sql
       - name: Test enqueue, idempotency, claims, recovery and grants
         run: docker exec -i acme-queue-postgres psql -v ON_ERROR_STOP=1 -U postgres -d postgres < supabase/tests/triage_queue.integration.sql
+  edge-function-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type-check Supabase Edge Functions
+        run: deno check supabase/functions/submit-ticket/index.ts supabase/functions/submit-ticket-rust-preview/index.ts supabase/functions/ticket-operations/index.ts supabase/functions/process-ticket-triage/index.ts
