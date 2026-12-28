@@ -148,8 +148,8 @@ Configure the following server-side Edge Function secrets in the Supabase projec
 | `RUST_AGENT_URL` | HTTPS base URL of the deployed Rust agent |
 | `RUST_AGENT_TOKEN` | Bearer token shared with the Rust service; used only by the triage worker |
 | `TRIAGE_WORKER_SECRET` | Independent random secret (32+ characters) required to invoke the worker |
-| `UPSTASH_REDIS_REST_URL` | Optional Redis REST endpoint for ticket-submission rate limiting |
-| `UPSTASH_REDIS_REST_TOKEN` | Optional Redis REST token |
+| `UPSTASH_REDIS_REST_URL` | Optional Redis fast path for ticket-submission rate limiting; PostgreSQL provides the enforced fallback |
+| `UPSTASH_REDIS_REST_TOKEN` | Optional Redis REST token; configure both Redis values together or leave both unset |
 
 Supabase's platform-managed service-role key is used only by server-side Edge Functions. Do not copy it into the frontend, commit it to Git, or expose it to users.
 
