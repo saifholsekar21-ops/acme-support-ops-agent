@@ -4,6 +4,15 @@ const STAFF_ROLES = new Set(["admin", "agent"]);
 const TICKET_REVIEW_STATES = new Set(["pending", "awaiting_review", "awaiting_human_triage"]);
 const CLOSED_STATES = new Set(["resolved", "closed"]);
 
+export function shouldRequireHumanReview(
+  confidence: number,
+  requested: boolean,
+  securityFlag: boolean,
+  priority: string
+): boolean {
+  return requested || securityFlag || priority === "Critical" || confidence < 0.75;
+}
+
 export function isStaffRole(role: SupportRole): boolean {
   return STAFF_ROLES.has(role);
 }
