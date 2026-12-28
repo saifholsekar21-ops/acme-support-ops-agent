@@ -21,7 +21,8 @@ The service listens on `0.0.0.0:8080` by default.
 
 ## API
 
-- `GET /health` — health check; does not reveal credentials.
+- `GET /health` — process liveness; does not reveal credentials.
+- `GET /ready` — returns 200 only when the NVIDIA API key is configured; it does not perform a live inference test.
 - `POST /v1/triage` — requires `Authorization: Bearer <RUST_AGENT_TOKEN>`.
 
 Request body:
