@@ -12,8 +12,6 @@ create table public.tickets (
   created_at timestamptz not null default now()
 );
 
-\ir ../migrations/20261224090000_durable_ticket_triage_queue.sql
-
 do $$
 declare
   owner_id uuid := gen_random_uuid();
@@ -77,7 +75,12 @@ begin
      or has_table_privilege('authenticated', 'public.ticket_triage_jobs', 'SELECT') then
     raise exception 'triage queue table must not be readable by anon or authenticated roles';
   end if;
-  if not has_table_privilege('service_role', 'public.ticket_triage_jobs', 'SELECT,INSERT,UPDATE,DELETE') then
+  if not (
+    has_table_privilege('service_role', 'public.ticket_triage_jobs', 'SELECT')
+    and has_table_privilege('service_role', 'public.ticket_triage_jobs', 'INSERT')
+    and has_table_privilege('service_role', 'public.ticket_triage_jobs', 'UPDATE')
+    and has_table_privilege('service_role', 'public.ticket_triage_jobs', 'DELETE')
+  ) then
     raise exception 'service_role must retain queue table access';
   end if;
   if has_function_privilege('anon', 'public.claim_ticket_triage_jobs(integer)', 'EXECUTE')
