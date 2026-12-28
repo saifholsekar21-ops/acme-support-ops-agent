@@ -17,6 +17,7 @@ use tracing::{error, info};
 struct AppState {
     bearer_token: Arc<String>,
     model: Arc<String>,
+    nvidia_configured: bool,
 }
 
 #[derive(Deserialize)]
@@ -32,6 +33,14 @@ struct ErrorResponse {
 
 async fn health() -> impl IntoResponse {
     (StatusCode::OK, Json(serde_json::json!({ "status": "ok", "service": "acme-support-rust-agent" })))
+}
+
+async fn ready(State(state): State<AppState>) -> impl IntoResponse {
+    if state.nvidia_configured {
+        (StatusCode::OK, Json(serde_json::json!({ "status": "ready" })))
+    } else {
+        (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({ "status": "not_ready", "reason": "inference_provider_not_configured" })))
+    }
 }
 
 async fn triage(
@@ -60,7 +69,8 @@ async fn triage(
     match triage::classify(subject, message, state.model.as_str()).await {
         Ok(result) => Ok(Json(result)),
         Err(err) => {
-            error!(error = %err, "Ticket triage failed");
+            let _ = err;
+            error!("Provider triage failed; request must remain in human review");
             Err((StatusCode::BAD_GATEWAY, Json(ErrorResponse { error: "AI triage unavailable; send ticket for human review" })))
         }
     }
@@ -69,6 +79,7 @@ async fn triage(
 fn build_app(state: AppState) -> Router {
     Router::new()
         .route("/health", get(health))
+        .route("/ready", get(ready))
         .route("/v1/triage", post(triage))
         .layer(RequestBodyLimitLayer::new(32 * 1024))
         .layer(TraceLayer::new_for_http())
@@ -87,7 +98,8 @@ async fn main() {
     let model = env::var("NVIDIA_MODEL")
         .unwrap_or_else(|_| "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning".to_string());
 
-    let state = AppState { bearer_token: Arc::new(token), model: Arc::new(model) };
+    let nvidia_configured = env::var("NVIDIA_API_KEY").is_ok_and(|value| !value.trim().is_empty());
+    let state = AppState { bearer_token: Arc::new(token), model: Arc::new(model), nvidia_configured };
     let app = build_app(state);
 
     let port = env::var("PORT").unwrap_or_else(|_| "8080".into());
@@ -109,6 +121,7 @@ mod api_tests {
         build_app(AppState {
             bearer_token: Arc::new(TOKEN.to_string()),
             model: Arc::new("test-model".to_string()),
+            nvidia_configured: true,
         })
     }
 
