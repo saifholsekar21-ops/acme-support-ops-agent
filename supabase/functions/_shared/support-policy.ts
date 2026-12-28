@@ -1,7 +1,7 @@
 export type SupportRole = "admin" | "agent" | "customer" | string;
 
 const STAFF_ROLES = new Set(["admin", "agent"]);
-const TICKET_REVIEW_STATES = new Set(["awaiting_review", "awaiting_human_triage"]);
+const TICKET_REVIEW_STATES = new Set(["pending", "awaiting_review", "awaiting_human_triage"]);
 const CLOSED_STATES = new Set(["resolved", "closed"]);
 
 export function isStaffRole(role: SupportRole): boolean {
