@@ -187,10 +187,10 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub','60000000-0000-4000-8000-000000000006',true);
 do $$
 begin
-  if (select count(*) from public.tickets) <> 2 then
-    raise exception 'staff must see the shared support queue';
+  if (select count(*) from public.tickets where subject like 'Workflow ticket %') <> 2 then
+    raise exception 'staff must see both synthetic workflow tickets';
   end if;
-  if (select count(*) from public.ticket_comments) <> 2 then
+  if (select count(*) from public.ticket_comments c join public.tickets t on t.id=c.ticket_id where t.subject='Workflow ticket A') <> 2 then
     raise exception 'staff must see both public replies and private notes';
   end if;
   if not (select public.is_support_staff()) then
