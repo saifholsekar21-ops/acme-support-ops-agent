@@ -10,7 +10,8 @@ import {
   canManageTeams,
   canManageUsers,
   canPublishKnowledge,
-  canSubmitFeedback
+  canSubmitFeedback,
+  shouldRequireHumanReview
 } from "../../supabase/functions/_shared/support-policy";
 
 describe("support authorization policy", () => {
@@ -67,9 +68,20 @@ describe("support authorization policy", () => {
   it("requires staff, a reviewable state, and a safe decision", () => {
     expect(canDecideTicketReview("customer", "awaiting_review", "Low", "approve")).toBe(false);
     expect(canDecideTicketReview("agent", "triage_pending", "Low", "approve")).toBe(false);
+    expect(canDecideTicketReview("agent", "pending", "Medium", "approve")).toBe(true);
     expect(canDecideTicketReview("agent", "awaiting_review", "Critical", "approve")).toBe(false);
     expect(canDecideTicketReview("agent", "awaiting_review", "Critical", "escalate")).toBe(true);
     expect(canDecideTicketReview("agent", "awaiting_review", "High", "approve", "refund_manual_review")).toBe(false);
     expect(canDecideTicketReview("admin", "awaiting_human_triage", "High", "approve")).toBe(true);
+  });
+});
+
+describe("AI triage human-review threshold", () => {
+  it("requires human review for low confidence, critical, security, or model-requested review", () => {
+    expect(shouldRequireHumanReview(0.74, false, false, "Medium")).toBe(true);
+    expect(shouldRequireHumanReview(0.75, false, false, "Medium")).toBe(false);
+    expect(shouldRequireHumanReview(0.99, false, false, "Critical")).toBe(true);
+    expect(shouldRequireHumanReview(0.99, false, true, "Low")).toBe(true);
+    expect(shouldRequireHumanReview(0.99, true, false, "Low")).toBe(true);
   });
 });
