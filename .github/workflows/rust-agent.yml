@@ -42,8 +42,12 @@ jobs:
         run: |
           git fetch origin "$BRANCH_NAME"
           git reset --hard "origin/$BRANCH_NAME"
-          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-          cargo generate-lockfile --manifest-path services/rust-agent/Cargo.toml
+          if [ ! -f package-lock.json ]; then
+            npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          fi
+          if [ ! -f services/rust-agent/Cargo.lock ]; then
+            cargo generate-lockfile --manifest-path services/rust-agent/Cargo.toml
+          fi
       - name: Commit generated lockfiles
         working-directory: .
         if: (github.event_name == 'push' && github.ref_name == 'feat/rust-support-agent') || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/rust-support-agent' && github.event.pull_request.head.repo.full_name == github.repository)
