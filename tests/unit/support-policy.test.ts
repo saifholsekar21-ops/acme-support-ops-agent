@@ -11,7 +11,7 @@ import {
   canManageUsers,
   canPublishKnowledge,
   canSubmitFeedback
-} from "../../lib/support-policy";
+} from "../../supabase/functions/_shared/support-policy";
 
 describe("support authorization policy", () => {
   it("restricts ticket creation to customers", () => {
